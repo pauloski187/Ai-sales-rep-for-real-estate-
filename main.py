@@ -46,6 +46,11 @@ async def startup_event():
         logger.warning("Email monitoring disabled via ENABLE_EMAIL_MONITORING=false")
         return
 
+    # Show whether critical env vars are present (do not print secrets).
+    logger.info("GMAIL_READ_MODE=%s", os.getenv("GMAIL_READ_MODE"))
+    logger.info("RESEND_API_KEY present: %s", bool((os.getenv("RESEND_API_KEY") or "").strip()))
+    logger.info("RESEND_FROM_EMAIL present: %s", bool((os.getenv("RESEND_FROM_EMAIL") or "").strip()))
+
     global _email_monitor_started
     with _email_monitor_lock:
         if _email_monitor_started:
