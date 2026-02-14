@@ -23,11 +23,8 @@ class Settings(BaseSettings):
     cal_event_type_id: int = 0
 
     # Gmail integration settings
-    # NOTE: Storing secrets in source is not recommended. These defaults
-    # reflect the user's request; consider using environment variables
-    # or a secrets manager in production.
     GMAIL_ADDRESS: str = "paulolusola0@gmail.com"
-    GMAIL_APP_PASSWORD: str = "kzaw fned wywq hnug"
+    GMAIL_APP_PASSWORD: str = ""
     GMAIL_SCOPES: List[str] = [
         "https://www.googleapis.com/auth/gmail.readonly",
         "https://www.googleapis.com/auth/gmail.send",

@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: realtyflow-backend
+    runtime: python
+    rootDir: .
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: >
+      bash -lc 'ln -sfn . backend;
+      if [ -f /etc/secrets/token.json ]; then cp /etc/secrets/token.json /tmp/token.json; fi;
+      uvicorn backend.main:app --host 0.0.0.0 --port $PORT'
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.9
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CAL_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: GMAIL_ADDRESS
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: GMAIL_CREDENTIALS_FILE
+        value: /etc/secrets/credentials.json
+      - key: GMAIL_TOKEN_FILE
+        value: /tmp/token.json
