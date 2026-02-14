@@ -1,0 +1,24 @@
+fastapi==0.104.1                     # Latest stable FastAPI release (Feb 2026)  [oai_citation:0‡PyPI](https://pypi.org/project/fastapi/?utm_source=chatgpt.com)
+uvicorn[standard]==0.24.0           # Latest stable Uvicorn version  [oai_citation:1‡PyPI](https://pypi.org/project/uvicorn/?utm_source=chatgpt.com)
+
+# Google API and auth
+google-api-python-client==2.116.0
+google-auth==2.27.0
+google-auth-httplib2==0.2.0
+google-auth-oauthlib==1.2.0
+
+# Language model / embeddings / vector DB
+chromadb>=0.4.0
+groq                                # Groq Python REST API client (latest via pip)
+langchain==1.2.9                    # Latest LangChain release (Feb 2026)
+langchain-community>=0.0.10
+langchain-groq==1.1.2               # Groq integration package
+sentence-transformers>=2.2.0
+
+# Data, DB and utilities
+pydantic==2.12.5                     # Stable Pydantic 2 release
+python-dateutil>=2.8.2               # Date/time parsing utilities
+python-dotenv==1.0.1                 # dotenv for local env files
+psycopg2-binary==2.9.9
+requests>=2.31.0                     # HTTP library for Cal.com API calls
+sqlalchemy==2.0.23

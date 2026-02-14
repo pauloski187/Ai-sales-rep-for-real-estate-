@@ -1,0 +1,422 @@
+[
+  {
+    "id": 1,
+    "title": "Charming 3BR Craftsman",
+    "description": "Beautiful craftsman home with original woodwork, 3 bedrooms, 2 baths, large yard.",
+    "price": 450000,
+    "bedrooms": 3,
+    "bathrooms": 2,
+    "sqft": 1800,
+    "location": "Portland, OR",
+    "url": "https://example.com/property/1",
+    "property_type": "Single Family",
+    "year_built": 1925,
+    "neighborhood": "South Tabor",
+    "status": "available",
+    "features": ["Hardwood floors", "Original woodwork", "Large backyard", "Craftsman porch"],
+    "images": [
+      "https://images.unsplash.com/photo-1570129477492-45c003edd2be?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1556911223-e270222af4b7?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 2,
+    "title": "Modern Condo Downtown",
+    "description": "Sleek 2BR condo in the heart of downtown with gym and rooftop access.",
+    "price": 550000,
+    "bedrooms": 2,
+    "bathrooms": 2,
+    "sqft": 950,
+    "location": "Seattle, WA",
+    "url": "https://example.com/property/2",
+    "property_type": "Condo",
+    "year_built": 2015,
+    "neighborhood": "Belltown",
+    "status": "available",
+    "features": ["Floor-to-ceiling windows", "City views", "Rooftop terrace", "Fitness center"],
+    "images": [
+      "https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1502672023488-70e25813ef83?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 3,
+    "title": "Suburban 4BR Family Home",
+    "description": "Spacious 4 bedroom home near excellent schools and parks.",
+    "price": 650000,
+    "bedrooms": 4,
+    "bathrooms": 3,
+    "sqft": 2500,
+    "location": "Austin, TX",
+    "url": "https://example.com/property/3",
+    "property_type": "Single Family",
+    "year_built": 2010,
+    "neighborhood": "Cedar Park",
+    "status": "available",
+    "features": ["Spacious kitchen", "Fenced backyard", "Attached garage", "Modern appliances"],
+    "images": [
+      "https://images.unsplash.com/photo-1600585154340-be0609712b20?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600210492493-0946911123ea?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 4,
+    "title": "Cozy Cottage Retreat",
+    "description": "Cozy 2BR cottage near lake with private dock and mature landscaping.",
+    "price": 320000,
+    "bedrooms": 2,
+    "bathrooms": 1,
+    "sqft": 900,
+    "location": "Lake Tahoe, CA",
+    "url": "https://example.com/property/4",
+    "property_type": "Single Family",
+    "year_built": 1950,
+    "neighborhood": "Tahoe City",
+    "status": "available",
+    "features": ["Lake access", "Private dock", "Wood burning fireplace", "Deck"],
+    "images": [
+      "https://images.unsplash.com/photo-1449156003053-c30670b9763c?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1534073828943-f801091bb18c?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1501183638710-841dd1904471?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 5,
+    "title": "Luxury Penthouse",
+    "description": "Top-floor penthouse with panoramic city views and 3-car garage.",
+    "price": 2400000,
+    "bedrooms": 4,
+    "bathrooms": 4,
+    "sqft": 4200,
+    "location": "New York, NY",
+    "url": "https://example.com/property/5",
+    "property_type": "Condo / Penthouse",
+    "year_built": 2021,
+    "neighborhood": "Upper West Side",
+    "status": "available",
+    "features": ["Panoramic views", "High ceilings", "Concierge", "Chef kitchen"],
+    "images": [
+      "https://images.unsplash.com/photo-1512918728675-ed5a9ecdebfd?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 6,
+    "title": "Beachfront Bungalow",
+    "description": "1 block from the beach; perfect rental or weekend escape.",
+    "price": 980000,
+    "bedrooms": 3,
+    "bathrooms": 2,
+    "sqft": 1400,
+    "location": "Santa Monica, CA",
+    "url": "https://example.com/property/6",
+    "property_type": "Single Family",
+    "year_built": 1965,
+    "neighborhood": "North of Montana",
+    "status": "available",
+    "features": ["Beach access", "Outdoor shower", "Coastal design", "Patio"],
+    "images": [
+      "https://images.unsplash.com/photo-1499793983690-e29da59ef1c2?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1613545325278-f24b0cae1224?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 7,
+    "title": "Historic Brownstone",
+    "description": "Classic brownstone with period details and modern updates.",
+    "price": 1300000,
+    "bedrooms": 5,
+    "bathrooms": 3,
+    "sqft": 3100,
+    "location": "Boston, MA",
+    "url": "https://example.com/property/7",
+    "property_type": "Townhouse",
+    "year_built": 1890,
+    "neighborhood": "Beacon Hill",
+    "status": "available",
+    "features": ["Period details", "Modern kitchen", "Finished basement", "Private garden"],
+    "images": [
+      "https://images.unsplash.com/photo-1600585154340-be0609712b20?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600566753190-17f0baa2a6c3?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600210492493-0946911123ea?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 8,
+    "title": "Downtown Loft",
+    "description": "Open-concept loft with high ceilings and exposed beams.",
+    "price": 720000,
+    "bedrooms": 1,
+    "bathrooms": 1,
+    "sqft": 1100,
+    "location": "Chicago, IL",
+    "url": "https://example.com/property/8",
+    "property_type": "Condo / Loft",
+    "year_built": 1920,
+    "neighborhood": "West Loop",
+    "status": "available",
+    "features": ["Exposed brick", "Industrial windows", "Soaking tub", "Luxury kitchen"],
+    "images": [
+      "https://images.unsplash.com/photo-1536376074432-cd71e1777b31?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1560185007-cde436f6a2d0?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1534430480872-3498386e7a56?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 9,
+    "title": "Ranch on Acreage",
+    "description": "4BR ranch on 5 acres with barn and fenced pasture.",
+    "price": 875000,
+    "bedrooms": 4,
+    "bathrooms": 2,
+    "sqft": 2200,
+    "location": "Boise, ID",
+    "url": "https://example.com/property/9",
+    "property_type": "Single Family / Ranch",
+    "year_built": 1985,
+    "neighborhood": "Eagle",
+    "status": "available",
+    "features": ["Acreage", "Barn", "Fenced pasture", "Mountain views"],
+    "images": [
+      "https://images.unsplash.com/photo-1464146072230-91cabc968266?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1531971589569-0d9370cbe1e5?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1523217582562-09d0def993a6?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 10,
+    "title": "Urban Townhouse",
+    "description": "Three-story townhouse with private courtyard.",
+    "price": 680000,
+    "bedrooms": 3,
+    "bathrooms": 2.5,
+    "sqft": 1600,
+    "location": "San Francisco, CA",
+    "url": "https://example.com/property/10",
+    "property_type": "Townhouse",
+    "year_built": 2008,
+    "neighborhood": "Mission District",
+    "status": "available",
+    "features": ["Private courtyard", "Modern finishes", "Attached garage", "Roof deck"],
+    "images": [
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1484154218962-a197022b5858?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1586023492125-27b2c045efd7?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 11,
+    "title": "Mountain Cabin",
+    "description": "Rustic cabin near trails and ski access.",
+    "price": 410000,
+    "bedrooms": 2,
+    "bathrooms": 1,
+    "sqft": 800,
+    "location": "Aspen, CO",
+    "url": "https://example.com/property/11",
+    "property_type": "Single Family / Cabin",
+    "year_built": 1978,
+    "neighborhood": "Snowmass Village",
+    "status": "available",
+    "features": ["Ski access", "Wood stove", "Mountain views", "Rustic porch"],
+    "images": [
+      "https://images.unsplash.com/photo-1518780664697-55e3ad937233?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1542718610-a1d656d1884c?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 12,
+    "title": "Eco-Friendly Modern Home",
+    "description": "Solar panels, efficient appliances, and green materials throughout.",
+    "price": 590000,
+    "bedrooms": 3,
+    "bathrooms": 2,
+    "sqft": 1700,
+    "location": "Portland, OR",
+    "url": "https://example.com/property/12",
+    "property_type": "Single Family",
+    "year_built": 2022,
+    "neighborhood": "Sellwood",
+    "status": "available",
+    "features": ["Solar panels", "EV charging", "Rainwater collection", "Sustainable materials"],
+    "images": [
+      "https://images.unsplash.com/photo-1472224371017-08207f84aaae?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1558211516-1cd05a1097e8?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 13,
+    "title": "Investor Duplex",
+    "description": "Two-unit duplex with long-term tenants.",
+    "price": 720000,
+    "bedrooms": 6,
+    "bathrooms": 4,
+    "sqft": 3600,
+    "location": "Philadelphia, PA",
+    "url": "https://example.com/property/13",
+    "property_type": "Duplex",
+    "year_built": 1940,
+    "neighborhood": "West Philly",
+    "status": "available",
+    "features": ["Dual units", "High rental yield", "Separated meters", "Shared parking"],
+    "images": [
+      "https://images.unsplash.com/photo-1626178793926-22b28830aa30?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600573472591-ee6b68d14c68?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600566752355-35792bed65ee?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 14,
+    "title": "Studio Near Campus",
+    "description": "Compact and affordable studio ideal for students.",
+    "price": 180000,
+    "bedrooms": 0,
+    "bathrooms": 1,
+    "sqft": 400,
+    "location": "Madison, WI",
+    "url": "https://example.com/property/14",
+    "property_type": "Condo / Studio",
+    "year_built": 2005,
+    "neighborhood": "Downtown Madison",
+    "status": "available",
+    "features": ["Walking distance to campus", "Modern appliances", "On-site laundry", "Secured building"],
+    "images": [
+      "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1536376074432-cd71e1777b31?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1554995207-c18c203602cb?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 15,
+    "title": "Farmhouse with Barn",
+    "description": "Charming farmhouse and outbuildings on 20 acres.",
+    "price": 990000,
+    "bedrooms": 4,
+    "bathrooms": 3,
+    "sqft": 2800,
+    "location": "Nashville, TN",
+    "url": "https://example.com/property/15",
+    "property_type": "Single Family / Farm",
+    "year_built": 1900,
+    "neighborhood": "Franklin",
+    "status": "available",
+    "features": ["Historic barn", "20 acres", "Wrap-around porch", "Country kitchen"],
+    "images": [
+      "https://images.unsplash.com/photo-1500382017468-9049fee74a62?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1510312604639-559d7407bc46?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1500076656116-558758c991c1?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 16,
+    "title": "Compact New-Build",
+    "description": "Affordable new construction with modern finishes.",
+    "price": 320000,
+    "bedrooms": 2,
+    "bathrooms": 2,
+    "sqft": 950,
+    "location": "Raleigh, NC",
+    "url": "https://example.com/property/16",
+    "property_type": "Single Family",
+    "year_built": 2024,
+    "neighborhood": "Five Points",
+    "status": "available",
+    "features": ["New construction", "Energy efficient", "Smart home", "Open plan"],
+    "images": [
+      "https://images.unsplash.com/photo-1600047509807-ba8f99d2cdde?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600585154526-990dcea4db0d?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1600210491369-e753d80a41f3?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 17,
+    "title": "Luxury Estate",
+    "description": "Estate with pool, guesthouse and extensive grounds.",
+    "price": 5200000,
+    "bedrooms": 8,
+    "bathrooms": 7,
+    "sqft": 10000,
+    "location": "Los Angeles, CA",
+    "url": "https://example.com/property/17",
+    "property_type": "Estate",
+    "year_built": 2018,
+    "neighborhood": "Beverly Hills",
+    "status": "available",
+    "features": ["Infinite pool", "Cinema room", "Wine cellar", "Smart automation"],
+    "images": [
+      "https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1613977257363-707ba9348227?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1613977257592-4871e5fcd7c4?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 18,
+    "title": "Riverfront Home",
+    "description": "Enjoy water views and private access to the river.",
+    "price": 760000,
+    "bedrooms": 3,
+    "bathrooms": 2,
+    "sqft": 2000,
+    "location": "Savannah, GA",
+    "url": "https://example.com/property/18",
+    "property_type": "Single Family",
+    "year_built": 1995,
+    "neighborhood": "Isle of Hope",
+    "status": "available",
+    "features": ["Water views", "Private dock", "Screened porch", "Landscaped gardens"],
+    "images": [
+      "https://images.unsplash.com/photo-1512914890251-2f96a9b0bbe2?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1549517045-bc93de075e53?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1493809842364-78817add7ffb?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 19,
+    "title": "Fixer-Upper Opportunity",
+    "description": "Priced to sell — great for renovation projects.",
+    "price": 150000,
+    "bedrooms": 3,
+    "bathrooms": 1,
+    "sqft": 1200,
+    "location": "Cleveland, OH",
+    "url": "https://example.com/property/19",
+    "property_type": "Single Family",
+    "year_built": 1930,
+    "neighborhood": "Old Brooklyn",
+    "status": "available",
+    "features": ["Investment potential", "Renovation ready", "Full basement", "Corner lot"],
+    "images": [
+      "https://images.unsplash.com/photo-1574362848149-11496d93a7c7?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1516156008625-3a9d6067fab5?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1513584684374-8bdb7489feef?auto=format&fit=crop&w=800&q=80"
+    ]
+  },
+  {
+    "id": 20,
+    "title": "Luxury Condo with Amenities",
+    "description": "Doorman, concierge, pool and fitness center included.",
+    "price": 1250000,
+    "bedrooms": 2,
+    "bathrooms": 2,
+    "sqft": 1300,
+    "location": "Miami, FL",
+    "url": "https://example.com/property/20",
+    "property_type": "Condo / Apartment",
+    "year_built": 2020,
+    "neighborhood": "Brickell",
+    "status": "available",
+    "features": ["Ocean views", "Doorman", "Pool", "Gym", "Valet parking"],
+    "images": [
+      "https://images.unsplash.com/photo-1512633017083-67231aba710d?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=800&q=80",
+      "https://images.unsplash.com/photo-1554995207-c18c203602cb?auto=format&fit=crop&w=800&q=80"
+    ]
+  }
+]

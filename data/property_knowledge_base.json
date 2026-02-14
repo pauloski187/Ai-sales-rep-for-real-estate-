@@ -1,0 +1,10 @@
+{
+  "payment_terms": "We accept cash, mortgage financing, and flexible payment plans for select properties. Typical down payment starts from 20%, depending on the property and financing option.",
+  "commission_rates": "Our standard commission is 5% for sellers, subject to property type, location, and listing agreement terms.",
+  "listing_process": "To list your property: 1) Schedule valuation, 2) Complete listing agreement, 3) Prepare photos and marketing assets, 4) Publish and promote the listing, 5) Manage inquiries and offers.",
+  "typical_features": "Our properties typically include fitted kitchens, secure parking, backup power options, and 24/7 security in many developments. Exact features vary by listing.",
+  "neighborhoods": {
+    "Lekki": "Lekki is a prime area with strong residential demand, access to beaches, shopping centers, schools, and modern road links.",
+    "Victoria Island": "Victoria Island is a premium business and lifestyle district known for luxury apartments, offices, dining, and waterfront proximity."
+  }
+}

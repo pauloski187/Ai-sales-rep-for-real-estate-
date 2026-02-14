@@ -1,0 +1,5 @@
+ALTER TABLE leads 
+ADD COLUMN IF NOT EXISTS source_channel VARCHAR(50),
+ADD COLUMN IF NOT EXISTS source_identifier VARCHAR(255),
+ADD COLUMN IF NOT EXISTS is_real_estate_related BOOLEAN DEFAULT TRUE,
+ADD COLUMN IF NOT EXISTS classification_notes TEXT;

@@ -1,0 +1,14 @@
+"""Logging helpers for backend services."""
+
+import logging
+
+
+def get_logger(name: str = "backend") -> logging.Logger:
+    """Return a configured logger instance."""
+    logger = logging.getLogger(name)
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        )
+    return logger

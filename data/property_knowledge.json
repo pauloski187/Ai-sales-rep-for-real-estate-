@@ -1,0 +1,63 @@
+{
+  "neighborhoods": {
+    "Victoria Island": {
+      "description": "Premier business and commercial district with luxury high-rises",
+      "average_price": "₦60-100M",
+      "highlights": [
+        "Business hub",
+        "Fine dining",
+        "Beach access",
+        "Premium shopping"
+      ],
+      "similar_areas": ["Ikoyi", "Lekki Phase 1"]
+    },
+    "Lekki": {
+      "description": "Rapidly developing waterfront area with modern estates",
+      "average_price": "₦50-80M",
+      "highlights": [
+        "Beach access",
+        "The Palms Mall",
+        "Family estates",
+        "Good schools"
+      ],
+      "similar_areas": ["Ajah", "Victoria Island"]
+    },
+    "Ikoyi": {
+      "description": "Elite residential area with embassies and luxury apartments",
+      "average_price": "₦70-120M",
+      "highlights": [
+        "Ikoyi Golf Club",
+        "Quiet streets",
+        "Premium properties",
+        "Diplomatic presence"
+      ],
+      "similar_areas": ["Victoria Island", "Banana Island"]
+    },
+    "Ajah": {
+      "description": "Affordable coastal area with growing infrastructure",
+      "average_price": "₦30-50M",
+      "highlights": [
+        "Budget-friendly",
+        "Beach properties",
+        "New developments",
+        "Good ROI"
+      ],
+      "similar_areas": ["Lekki", "Epe"]
+    }
+  },
+  "payment_options": [
+    "Full cash payment (5-10% discount available)",
+    "Mortgage financing (partner banks: GTBank, Access, First Bank, Stanbic IBTC)",
+    "Flexible installment plans (30% down payment, up to 24 months)",
+    "Developer payment plans for off-plan properties"
+  ],
+  "commission": "5% (negotiable for properties above ₦50M)",
+  "typical_features": [
+    "24/7 security with CCTV",
+    "Backup generator",
+    "Ample parking spaces",
+    "Modern kitchen fittings",
+    "Ceramic tiled floors",
+    "Water treatment system"
+  ]
+}
