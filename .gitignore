@@ -6,3 +6,12 @@ __pycache__/
 chroma_db/
 .DS_Store
 *.log
+
+# Sensitive credentials (NEVER commit these!)
+credentials.json
+token.json
+*.pid
+gmail_credentials.json
+service_account.json
+*.pem
+*.key
