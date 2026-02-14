@@ -1,4 +1,6 @@
 import logging
+import os
+import threading
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +15,10 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# Prevent accidental double-start in a single process (reload, multiple imports, etc.)
+_email_monitor_started = False
+_email_monitor_lock = threading.Lock()
+
 # Development CORS policy: allow frontend apps from any origin.
 # Restrict this in production to a known list of domains.
 app.add_middleware(
@@ -23,6 +29,62 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"],
 )
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Start lead monitor in a background thread when FastAPI starts."""
+    print("=" * 70)
+    print("FASTAPI STARTUP EVENT TRIGGERED")
+    print("=" * 70)
+    logger.info("FASTAPI STARTUP EVENT TRIGGERED")
+
+    enable_monitoring = os.getenv("ENABLE_EMAIL_MONITORING", "true").strip().lower() == "true"
+    if not enable_monitoring:
+        print("Email monitoring is DISABLED (ENABLE_EMAIL_MONITORING=false)")
+        print("=" * 70)
+        logger.warning("Email monitoring disabled via ENABLE_EMAIL_MONITORING=false")
+        return
+
+    global _email_monitor_started
+    with _email_monitor_lock:
+        if _email_monitor_started:
+            logger.info("Email monitoring already started; skipping duplicate startup")
+            return
+        _email_monitor_started = True
+
+    print("Email monitoring is ENABLED")
+    logger.info("Email monitoring is ENABLED")
+
+    def run_email_monitor() -> None:
+        try:
+            print("Starting lead monitor thread...")
+            logger.info("Starting lead monitor thread...")
+
+            # Uses IMAP+SMTP or Gmail API depending on env configuration.
+            from backend.services.lead_monitor import monitor_forever
+            from backend.config import get_settings
+
+            settings = get_settings()
+            interval = int(getattr(settings, "GMAIL_POLL_INTERVAL", 60))
+            logger.info("Lead monitor polling interval: %s seconds", interval)
+
+            monitor_forever(poll_interval=interval)
+        except Exception as e:
+            print(f"EMAIL MONITOR ERROR: {e}")
+            logger.error("Email monitor failed: %s", e, exc_info=True)
+
+    monitor_thread = threading.Thread(
+        target=run_email_monitor,
+        daemon=True,
+        name="EmailMonitorThread",
+    )
+    monitor_thread.start()
+
+    print("Email monitor thread started successfully")
+    print("=" * 70)
+    logger.info("Email monitor thread started in background")
+
 
 # Core dashboard routers expected by frontend clients.
 app.include_router(chat.router, prefix="/api", tags=["chat"])
