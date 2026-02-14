@@ -36,6 +36,8 @@ from email.utils import parsedate_to_datetime
 import smtplib
 from typing import Tuple
 
+import resend
+
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
@@ -281,8 +283,12 @@ def get_unread_emails(max_results: int = 10) -> List[Dict[str, Any]]:
 
 def send_email(to: str, subject: str, body: str) -> bool:
     """
-    Send a plain-text email using the Gmail API. Uses `GMAIL_ADDRESS` from
-    settings as the sender.
+    Send an email using Resend (recommended for cloud deployments like Render).
+
+    Notes:
+    - Requires `RESEND_API_KEY` in environment.
+    - Optional: `RESEND_FROM_EMAIL` (defaults to `onboarding@resend.dev`)
+    - This replaces SMTP/Gmail API sending for production compatibility.
 
     Returns True on success, False on failure.
 
@@ -290,33 +296,59 @@ def send_email(to: str, subject: str, body: str) -> bool:
         >>> send_email('recipient@example.com', 'Hi', 'Hello')
         True
     """
-    service = authenticate_gmail()
-    if service is None:
-        return False
+    return send_email_resend(to_email=to, subject=subject, body=body)
 
-    settings = _get_settings()
-    from_addr = getattr(settings, "GMAIL_ADDRESS", None) or "paulolusola0@gmail.com"
+def send_email_resend(
+    to_email: str,
+    subject: str,
+    body: str,
+    from_email: str = "onboarding@resend.dev",
+    from_name: str = "RealtyFlow AI",
+) -> bool:
+    """
+    Send email using Resend API.
 
+    Args:
+        to_email: Recipient email address
+        subject: Email subject line
+        body: Email body (HTML or plain text)
+        from_email: Sender email (default uses Resend's domain)
+        from_name: Sender display name
+
+    Returns:
+        True if sent successfully, False otherwise
+    """
     try:
-        msg = EmailMessage()
-        msg["From"] = from_addr
-        msg["To"] = to
-        msg["Subject"] = subject
-        msg.set_content(body)
+        api_key = os.getenv("RESEND_API_KEY", "").strip()
+        if not api_key:
+            LOGGER.error("RESEND_API_KEY not set in environment")
+            return False
 
-        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
-        send_body = {"raw": raw}
+        resend.api_key = api_key
 
-        sent = service.users().messages().send(userId="me", body=send_body).execute()
-        message_id = sent.get("id")
-        LOGGER.info("Sent message %s to %s", message_id, to)
-        return True
+        env_from_email = os.getenv("RESEND_FROM_EMAIL", "").strip()
+        if env_from_email:
+            from_email = env_from_email
 
-    except HttpError as he:
-        LOGGER.exception("Gmail API HttpError when sending email: %s", he)
+        from_address = f"{from_name} <{from_email}>"
+
+        params = {
+            "from": from_address,
+            "to": [to_email],
+            "subject": subject,
+            "html": body,
+        }
+
+        response = resend.Emails.send(params)
+        if response and isinstance(response, dict) and response.get("id"):
+            LOGGER.info("Email sent via Resend to %s (id=%s)", to_email, response.get("id"))
+            return True
+
+        LOGGER.error("Resend returned unexpected response: %r", response)
         return False
-    except Exception as exc:
-        LOGGER.exception("send_email failed: %s", exc)
+
+    except Exception as e:
+        LOGGER.error("Resend send failed: %s", e, exc_info=True)
         return False
 
 
@@ -383,6 +415,7 @@ __all__ = [
     "authenticate_gmail",
     "get_unread_emails",
     "send_email",
+    "send_email_resend",
     "send_email_smtp",
     "mark_as_read",
 ]

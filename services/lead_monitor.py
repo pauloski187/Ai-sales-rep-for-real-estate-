@@ -72,7 +72,7 @@ from typing import Optional
 
 from googleapiclient.errors import HttpError
 
-from backend.services.gmail_service import authenticate_gmail, send_email, send_email_smtp
+from backend.services.gmail_service import authenticate_gmail, send_email
 from backend.services.imap_service import ImapClient
 from backend.services.calendar_service import CalendarService
 from backend.services.property_matcher import PropertyMatcher
@@ -132,23 +132,9 @@ if not LOGGER.handlers:
 
 PROCESSED_LABEL = "REALTY_PROCESSED"
 
-def _send_reply_smtp(sender_email: str, subject: str, reply_text: str) -> bool:
-    settings = get_settings()
-    app_pw = getattr(settings, "GMAIL_APP_PASSWORD", "") or ""
-    username = getattr(settings, "GMAIL_ADDRESS", "") or ""
-    if not (app_pw and username):
-        LOGGER.error("SMTP send requested but GMAIL_ADDRESS/GMAIL_APP_PASSWORD not set")
-        return False
-    result = send_email_smtp(
-        smtp_host=getattr(settings, "GMAIL_SMTP_HOST", "smtp.gmail.com"),
-        smtp_port=int(getattr(settings, "GMAIL_SMTP_PORT", 587)),
-        username=username,
-        app_password=app_pw,
-        to=sender_email,
-        subject=subject,
-        body=reply_text,
-    )
-    return result.get("status") == "OK"
+def _send_reply(sender_email: str, subject: str, reply_text: str) -> bool:
+    # Uses Resend via backend.services.gmail_service.send_email()
+    return send_email(sender_email, subject, reply_text)
 
 
 def _process_parsed_email(
@@ -422,9 +408,9 @@ def _process_parsed_email(
         if dry_run:
             LOGGER.info("[DRY RUN] Would reply to %s (%s) subject='Re: %s'", sender_email, msg_ref, subject)
         else:
-            sent_ok = _send_reply_smtp(sender_email, f"Re: {subject}", reply_text)
+            sent_ok = _send_reply(sender_email, f"Re: {subject}", reply_text)
             if not sent_ok:
-                LOGGER.error("Failed to send SMTP reply for %s to %s", msg_ref, sender_email)
+                LOGGER.error("Failed to send Resend reply for %s to %s", msg_ref, sender_email)
                 _log_ai_action(
                     lead_id=lead_id,
                     action_type="email_reply",
