@@ -2,9 +2,11 @@
 
 This guide deploys the backend to Render and enables production auto-reply to incoming Gmail using:
 - IMAP for reading incoming emails
-- SMTP (Gmail App Password) for sending replies
+- Gmail API (OAuth) for sending replies (free, no domain required)
 
-No `credentials.json` / `token.json` OAuth files are required for this mode.
+This mode DOES require OAuth files for sending:
+- `credentials.json`
+- `token.json`
 
 ## 1) Create The Render Web Service
 
@@ -42,12 +44,17 @@ Required:
 - `SUPABASE_URL=...` (if used)
 - `SUPABASE_KEY=...` (if used)
 
-Email monitor (IMAP + SMTP):
+Email monitor (IMAP read + Gmail API send):
 - `GMAIL_READ_MODE=imap`
 - `GMAIL_ADDRESS=your@gmail.com`
 - `GMAIL_APP_PASSWORD=your_gmail_app_password`
 - `GMAIL_DRY_RUN=false`
 - `GMAIL_POLL_INTERVAL=60`
+ - `EMAIL_SEND_PROVIDER=gmail_api`
+
+Gmail API send (OAuth files):
+- `GMAIL_CREDENTIALS_FILE=/etc/secrets/credentials.json`
+- `GMAIL_TOKEN_FILE=/etc/secrets/token.json`
 
 Optional (can leave unset):
 - `GMAIL_IMAP_HOST=imap.gmail.com`
@@ -57,7 +64,7 @@ Optional (can leave unset):
 
 Important:
 - Delete any wrong env vars like `token.json=...` or `credentials.json=...` (invalid keys).
-- `GMAIL_CREDENTIALS_FILE` and `GMAIL_TOKEN_FILE` are NOT needed in IMAP mode.
+- Upload `credentials.json` and `token.json` as Render Secret Files (do not paste JSON into env vars).
 
 ## 3) Deploy
 
@@ -96,4 +103,3 @@ If you cannot edit Start Command/Env because the Render page shows `Load failed`
 2. Create a NEW Render Web Service from the same repo/branch.
 3. Set Build/Start/Env during creation (those screens usually work).
 4. Deploy, verify logs, then delete the old service later.
-

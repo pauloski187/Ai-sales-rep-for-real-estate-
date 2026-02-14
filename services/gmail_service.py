@@ -283,20 +283,51 @@ def get_unread_emails(max_results: int = 10) -> List[Dict[str, Any]]:
 
 def send_email(to: str, subject: str, body: str) -> bool:
     """
-    Send an email using Resend (recommended for cloud deployments like Render).
+    Send an email using the configured provider.
 
-    Notes:
-    - Requires `RESEND_API_KEY` in environment.
-    - Optional: `RESEND_FROM_EMAIL` (defaults to `onboarding@resend.dev`)
-    - This replaces SMTP/Gmail API sending for production compatibility.
+    Providers:
+    - `gmail_api` (free): send from your Gmail account using OAuth token.
+    - `resend`: send via Resend API (requires verified domain to email real clients).
 
-    Returns True on success, False on failure.
-
-    Example:
-        >>> send_email('recipient@example.com', 'Hi', 'Hello')
-        True
+    Configure with env var:
+    - `EMAIL_SEND_PROVIDER=gmail_api|resend`
+    Default: `gmail_api`
     """
-    return send_email_resend(to_email=to, subject=subject, body=body)
+    provider = (os.getenv("EMAIL_SEND_PROVIDER") or "gmail_api").strip().lower()
+    if provider == "resend":
+        return send_email_resend(to_email=to, subject=subject, body=body)
+    return send_email_gmail_api(to=to, subject=subject, body=body)
+
+
+def send_email_gmail_api(to: str, subject: str, body: str) -> bool:
+    """Send a plain-text email using the Gmail API."""
+    service = authenticate_gmail()
+    if service is None:
+        return False
+
+    settings = _get_settings()
+    from_addr = getattr(settings, "GMAIL_ADDRESS", None) or "paulolusola0@gmail.com"
+
+    try:
+        msg = EmailMessage()
+        msg["From"] = from_addr
+        msg["To"] = to
+        msg["Subject"] = subject
+        msg.set_content(body)
+
+        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        send_body = {"raw": raw}
+
+        sent = service.users().messages().send(userId="me", body=send_body).execute()
+        message_id = sent.get("id")
+        LOGGER.info("Gmail API sent message %s to %s", message_id, to)
+        return True
+    except HttpError as he:
+        LOGGER.exception("Gmail API HttpError when sending email: %s", he)
+        return False
+    except Exception as exc:
+        LOGGER.exception("send_email_gmail_api failed: %s", exc)
+        return False
 
 def send_email_resend(
     to_email: str,
@@ -415,6 +446,7 @@ __all__ = [
     "authenticate_gmail",
     "get_unread_emails",
     "send_email",
+    "send_email_gmail_api",
     "send_email_resend",
     "send_email_smtp",
     "mark_as_read",
