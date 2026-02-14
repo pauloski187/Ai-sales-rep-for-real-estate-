@@ -7,14 +7,15 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: >
       bash -lc 'ln -sfn . backend;
-      if [ -f /etc/secrets/token.json ]; then cp /etc/secrets/token.json /tmp/token.json; fi;
-      python -m backend.services.lead_monitor &
+      python -u -m backend.services.lead_monitor &
       uvicorn backend.main:app --host 0.0.0.0 --port $PORT'
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.9
       - key: ENVIRONMENT
         value: production
+      - key: GMAIL_READ_MODE
+        value: imap
       - key: GMAIL_DRY_RUN
         value: "false"
       - key: GMAIL_POLL_INTERVAL
@@ -33,7 +34,8 @@ services:
         sync: false
       - key: GMAIL_APP_PASSWORD
         sync: false
+      # OAuth env vars are optional when using IMAP/SMTP.
       - key: GMAIL_CREDENTIALS_FILE
-        value: /etc/secrets/credentials.json
+        sync: false
       - key: GMAIL_TOKEN_FILE
-        value: /tmp/token.json
+        sync: false

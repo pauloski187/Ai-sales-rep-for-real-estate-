@@ -1,0 +1,146 @@
+"""imap_service
+==============
+
+Minimal IMAP helpers for Gmail.
+
+Used for production email polling when OAuth (Gmail API) is not desired.
+Requires:
+- GMAIL_ADDRESS (or IMAP_USER)
+- GMAIL_APP_PASSWORD
+"""
+
+from __future__ import annotations
+
+import imaplib
+import logging
+import email
+from email.message import Message
+from email.header import decode_header
+from email.utils import parseaddr
+from typing import Optional, List, Dict, Any, Tuple
+
+
+LOGGER = logging.getLogger(__name__)
+
+
+def _decode_mime_header(value: str) -> str:
+    if not value:
+        return ""
+    parts = decode_header(value)
+    out: list[str] = []
+    for chunk, enc in parts:
+        if isinstance(chunk, bytes):
+            try:
+                out.append(chunk.decode(enc or "utf-8", errors="replace"))
+            except Exception:
+                out.append(chunk.decode("utf-8", errors="replace"))
+        else:
+            out.append(str(chunk))
+    return "".join(out).strip()
+
+
+def _extract_text(msg: Message) -> str:
+    # Prefer text/plain; fall back to first textual part.
+    if msg.is_multipart():
+        plain: list[str] = []
+        html: list[str] = []
+        for part in msg.walk():
+            ctype = (part.get_content_type() or "").lower()
+            disp = (part.get("Content-Disposition") or "").lower()
+            if "attachment" in disp:
+                continue
+            if ctype not in ("text/plain", "text/html"):
+                continue
+            payload = part.get_payload(decode=True)
+            if not payload:
+                continue
+            charset = part.get_content_charset() or "utf-8"
+            try:
+                text = payload.decode(charset, errors="replace")
+            except Exception:
+                text = payload.decode("utf-8", errors="replace")
+            text = text.strip()
+            if not text:
+                continue
+            if ctype == "text/plain":
+                plain.append(text)
+            else:
+                html.append(text)
+        if plain:
+            return "\n\n".join(plain).strip()
+        if html:
+            return "\n\n".join(html).strip()
+        return ""
+
+    payload = msg.get_payload(decode=True)
+    if not payload:
+        return ""
+    charset = msg.get_content_charset() or "utf-8"
+    try:
+        return payload.decode(charset, errors="replace").strip()
+    except Exception:
+        return payload.decode("utf-8", errors="replace").strip()
+
+
+class ImapClient:
+    def __init__(self, host: str, port: int, username: str, app_password: str):
+        self.host = host
+        self.port = int(port)
+        self.username = username
+        self.app_password = app_password
+        self._imap: Optional[imaplib.IMAP4_SSL] = None
+
+    def __enter__(self) -> "ImapClient":
+        self._imap = imaplib.IMAP4_SSL(self.host, self.port)
+        self._imap.login(self.username, self.app_password)
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        try:
+            if self._imap is not None:
+                self._imap.logout()
+        finally:
+            self._imap = None
+
+    @property
+    def imap(self) -> imaplib.IMAP4_SSL:
+        if self._imap is None:
+            raise RuntimeError("IMAP client not connected")
+        return self._imap
+
+    def list_unseen(self, mailbox: str = "INBOX", limit: int = 10) -> List[str]:
+        # UID-based to be stable.
+        self.imap.select(mailbox)
+        typ, data = self.imap.uid("SEARCH", None, "UNSEEN")
+        if typ != "OK" or not data or not data[0]:
+            return []
+        uids = data[0].decode("utf-8", errors="replace").split()
+        # Process oldest-first
+        return uids[: max(0, int(limit))]
+
+    def fetch_message(self, uid: str) -> Dict[str, Any]:
+        typ, data = self.imap.uid("FETCH", uid, "(RFC822)")
+        if typ != "OK" or not data:
+            raise RuntimeError(f"Failed to fetch message uid={uid}: {typ}")
+        raw = data[0][1]
+        msg = email.message_from_bytes(raw)
+        from_name, from_email = parseaddr(msg.get("From", "") or "")
+        subject = _decode_mime_header(msg.get("Subject", "") or "")
+        body = _extract_text(msg)
+        return {
+            "uid": uid,
+            "sender_name": _decode_mime_header(from_name or ""),
+            "sender_email": (from_email or "").strip(),
+            "subject": subject,
+            "body": body,
+        }
+
+    def mark_processed(self, uid: str, label: str = "REALTY_PROCESSED") -> None:
+        # Mark as seen.
+        self.imap.uid("STORE", uid, "+FLAGS", "(\\Seen)")
+        # Add a Gmail label if supported.
+        try:
+            self.imap.uid("STORE", uid, "+X-GM-LABELS", f"({label})")
+        except Exception:
+            LOGGER.debug("X-GM-LABELS not supported for uid=%s", uid)
+

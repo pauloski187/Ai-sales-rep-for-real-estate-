@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # Gmail integration settings
     GMAIL_ADDRESS: str = "paulolusola0@gmail.com"
     GMAIL_APP_PASSWORD: str = ""
+    # Option C (no OAuth): read via IMAP and send via SMTP app password.
+    GMAIL_IMAP_HOST: str = "imap.gmail.com"
+    GMAIL_IMAP_PORT: int = 993
+    GMAIL_SMTP_HOST: str = "smtp.gmail.com"
+    GMAIL_SMTP_PORT: int = 587
     GMAIL_SCOPES: List[str] = [
         "https://www.googleapis.com/auth/gmail.readonly",
         "https://www.googleapis.com/auth/gmail.send",

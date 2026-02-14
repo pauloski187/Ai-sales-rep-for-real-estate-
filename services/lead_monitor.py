@@ -73,6 +73,7 @@ from typing import Optional
 from googleapiclient.errors import HttpError
 
 from backend.services.gmail_service import authenticate_gmail, send_email, send_email_smtp
+from backend.services.imap_service import ImapClient
 from backend.services.calendar_service import CalendarService
 from backend.services.property_matcher import PropertyMatcher
 from backend.agents.property_qa import PropertyQAAgent
@@ -130,6 +131,372 @@ if not LOGGER.handlers:
 
 
 PROCESSED_LABEL = "REALTY_PROCESSED"
+
+def _send_reply_smtp(sender_email: str, subject: str, reply_text: str) -> bool:
+    settings = get_settings()
+    app_pw = getattr(settings, "GMAIL_APP_PASSWORD", "") or ""
+    username = getattr(settings, "GMAIL_ADDRESS", "") or ""
+    if not (app_pw and username):
+        LOGGER.error("SMTP send requested but GMAIL_ADDRESS/GMAIL_APP_PASSWORD not set")
+        return False
+    result = send_email_smtp(
+        smtp_host=getattr(settings, "GMAIL_SMTP_HOST", "smtp.gmail.com"),
+        smtp_port=int(getattr(settings, "GMAIL_SMTP_PORT", 587)),
+        username=username,
+        app_password=app_pw,
+        to=sender_email,
+        subject=subject,
+        body=reply_text,
+    )
+    return result.get("status") == "OK"
+
+
+def _process_parsed_email(
+    *,
+    msg_ref: str,
+    sender_name: str,
+    sender_email: str,
+    subject: str,
+    body: str,
+    mark_processed_cb,
+) -> None:
+    """Core processing that doesn't depend on Gmail API message objects."""
+    try:
+        settings = get_settings()
+
+        # Ensure we don't reply to ourselves
+        our_address = getattr(settings, "GMAIL_ADDRESS", "")
+        if sender_email and our_address and sender_email.lower() == our_address.lower():
+            LOGGER.info("Skipping %s: from self", msg_ref)
+            mark_processed_cb()
+            return
+
+        # Fallback AI payload so downstream logic is safe even if extraction fails.
+        ai_info: dict = {
+            "name": sender_name or "Unknown",
+            "email": sender_email,
+            "phone": None,
+            "budget": None,
+            "budget_min": None,
+            "budget_max": None,
+            "timeline": None,
+            "location": None,
+            "location_preference": None,
+            "property_type": None,
+            "bedrooms": None,
+            "urgency": "warm",
+            "notes": f"Subject: {subject}",
+        }
+
+        # --- Save lead to DB ---
+        qualifying_questions_text = ""
+        missing_info_keys: list[str] = []
+        qualification_status = "unqualified"
+        suggestion_section = ""
+        lead_id: Optional[int] = None
+        db: Session = SessionLocal()
+        try:
+            ai_info = extract_lead_info_with_ai(sender_email, sender_name, subject, body)
+            lead_qualifier = LeadQualifier()
+            qualification_input = {
+                "subject": subject,
+                "body": body,
+                "notes": ai_info.get("notes"),
+                "classification_notes": ai_info.get("notes"),
+                "budget": ai_info.get("budget"),
+                "budget_min": ai_info.get("budget_min"),
+                "budget_max": ai_info.get("budget_max"),
+                "timeline": ai_info.get("timeline"),
+                "phone": ai_info.get("phone"),
+                "location_preference": ai_info.get("location_preference") or ai_info.get("location"),
+                "property_type": ai_info.get("property_type"),
+            }
+            qualification_score = lead_qualifier.calculate_lead_score(qualification_input)
+            temperature = lead_qualifier.classify_temperature(qualification_score)
+            qualification_status = lead_qualifier.get_qualification_status(qualification_input)
+            missing_info_keys = lead_qualifier.identify_missing_info(qualification_input)
+            should_ask = lead_qualifier.should_ask_questions(qualification_score, qualification_status)
+            if should_ask and missing_info_keys:
+                qualifying_questions_text = lead_qualifier.generate_qualifying_questions(missing_info_keys)
+            else:
+                qualifying_questions_text = ""
+
+            matcher = PropertyMatcher()
+            objection = matcher.detect_objection(body)
+            lead_stage = db_models.FollowUpStage.NEW_INQUIRY.value
+            if objection:
+                alternatives = matcher.find_alternatives(
+                    lead_budget=ai_info.get("budget_min") or ai_info.get("budget_max") or ai_info.get("budget"),
+                    current_location=ai_info.get("location_preference") or ai_info.get("location"),
+                    objection_type=objection["type"],
+                    bedrooms=ai_info.get("bedrooms"),
+                )
+                if alternatives:
+                    suggestion_text = matcher.generate_suggestion_email(
+                        lead_name=sender_name or ai_info.get("name") or "there",
+                        objection=objection,
+                        alternatives=alternatives,
+                    )
+                    suggestion_section = _strip_opening_greeting(suggestion_text) + "\n\n"
+                    lead_stage = db_models.FollowUpStage.NEGOTIATION.value
+
+            lead_data = {
+                "name": sender_name,
+                "email": sender_email,
+                "notes": f"Subject: {subject}\nBody: {body}",
+                "source_channel": SourceChannelEnum.GMAIL,
+                "source_identifier": sender_email,
+                "is_real_estate_related": 1,
+                "classification_notes": ai_info.get("notes"),
+                "timeline": ai_info.get("timeline"),
+                "status": temperature,
+                "temperature": temperature,
+                "qualification_score": qualification_score,
+                "qualification_status": qualification_status,
+                "missing_info": missing_info_keys,
+                "current_stage": lead_stage,
+                "stage_changed_at": datetime.utcnow(),
+                "last_contact_at": datetime.utcnow(),
+            }
+            if ai_info.get("budget_min") is not None:
+                lead_data["budget_min"] = ai_info["budget_min"]
+            if ai_info.get("budget_max") is not None:
+                lead_data["budget_max"] = ai_info["budget_max"]
+            if ai_info.get("location"):
+                lead_data["preferred_neighborhoods"] = ai_info["location"]
+            lead_data["is_real_estate_related"] = True if lead_data.get("is_real_estate_related") else False
+            lead = crud.create_lead(db, **lead_data)
+            lead_id = lead.id
+        except Exception as e:
+            LOGGER.error("Failed to save lead to DB: %s", e)
+        finally:
+            db.close()
+
+        # Q&A section
+        qa_section = ""
+        qa_agent = PropertyQAAgent(logger=LOGGER)
+        if qa_agent.has_question(body):
+            qa_lead_info = {
+                "name": sender_name or ai_info.get("name"),
+                "email": sender_email,
+                "location_preference": ai_info.get("location_preference") or ai_info.get("location"),
+                "property_type": ai_info.get("property_type"),
+                "timeline": ai_info.get("timeline"),
+                "budget": ai_info.get("budget"),
+                "phone": ai_info.get("phone"),
+            }
+            questions = _extract_questions(body)
+            if not questions:
+                questions = [body.strip().splitlines()[0][:160] + "?"]
+            qa_lines: list[str] = []
+            for question in questions:
+                question_type = qa_agent.detect_question_type(question)
+                if question_type == "viewing":
+                    continue
+                qa_answer = qa_agent.answer_question(question_type, question, qa_lead_info)
+                qa_lines.append(f"Q: {question}\nA: {qa_answer}")
+            if qa_lines:
+                qa_section = (
+                    "Thanks for your inquiry. Let me answer your questions:\n\n"
+                    + "\n\n".join(qa_lines)
+                    + "\n\n"
+                )
+
+        qualification_section = ""
+        if qualifying_questions_text and qualification_status != "fully_qualified":
+            qualification_section = f"{qualifying_questions_text}\n\n"
+
+        # Booking section stays the same as existing flow
+        booking_section = ""
+        booking_confirmed = False
+        booking_property_address = (
+            ai_info.get("location_preference")
+            or ai_info.get("location")
+            or "Property address to be confirmed"
+        )
+        if _has_booking_intent(subject, body):
+            requested_dt = _extract_requested_datetime(subject, body, ai_info)
+            if requested_dt:
+                calendar = CalendarService()
+                is_available = calendar.check_availability(requested_dt, duration_minutes=30)
+                if is_available:
+                    booking_result = calendar.create_booking(
+                        name=sender_name or ai_info.get("name") or "Client",
+                        email=sender_email,
+                        start_time=requested_dt,
+                        property_address=booking_property_address,
+                        phone=ai_info.get("phone"),
+                        notes="Auto-booked from lead monitor",
+                    )
+                    if booking_result.get("success"):
+                        booking_uid = booking_result.get("booking_uid", "")
+                        booking_link = (
+                            f"https://cal.com/bookings/{booking_uid}"
+                            if booking_uid
+                            else "Booking link unavailable"
+                        )
+                        booking_section = (
+                            "Great news! I've scheduled your property viewing.\n\n"
+                            f"📍 Property Address: {booking_property_address}\n"
+                            f"📅 Date: {requested_dt.strftime('%A, %B %d, %Y')}\n"
+                            f"⏰ Time: {requested_dt.strftime('%I:%M %p')}\n"
+                            f"🔗 Booking Confirmation: {booking_link}\n\n"
+                            "Please confirm this works for you. "
+                            "If you need any changes, just reply and I will update it.\n\n"
+                        )
+                        booking_confirmed = True
+                        _log_ai_action(
+                            lead_id=lead_id,
+                            action_type="appointment_booked",
+                            description=(
+                                f"Auto-booked viewing for {requested_dt.isoformat()} at {booking_property_address}"
+                            ),
+                            status="completed",
+                            scheduled_time=requested_dt,
+                            completed_time=datetime.utcnow(),
+                        )
+                    else:
+                        booking_section = (
+                            "I checked availability but couldn't finalize the booking right now. "
+                            "Please reply to confirm your preferred time and we'll lock it in manually.\n\n"
+                        )
+                else:
+                    alternatives = calendar.get_available_slots(requested_dt.date(), count=3)
+                    if alternatives:
+                        alt_lines = "\n".join(
+                            (
+                                f"- {slot.strftime('%A, %B %d at %I:%M %p UTC')} | "
+                                f"{_build_slot_booking_link(slot, calendar.event_type_id)}"
+                            )
+                            for slot in alternatives[:3]
+                        )
+                        booking_section = (
+                            "Thank you for your preferred viewing time. "
+                            f"Unfortunately, {requested_dt.strftime('%A, %B %d at %I:%M %p')} is unavailable.\n\n"
+                            "Here are 3 alternative slots you can book directly:\n"
+                            f"{alt_lines}\n\n"
+                            "Please reply with your preferred option and I will confirm immediately.\n\n"
+                        )
+                    else:
+                        booking_section = (
+                            "That requested time is currently unavailable. "
+                            "Please share another preferred date/time and I will check again.\n\n"
+                        )
+            else:
+                booking_section = (
+                    "I can schedule this for you, but I need an exact date and time "
+                    "(example: 'tomorrow at 2 PM').\n\n"
+                )
+
+        message = (
+            f"Thanks for reaching out to RealtyFlow AI. I received your message regarding '{subject}'.\n\n"
+            f"{qa_section}"
+            f"{qualification_section}"
+            f"{suggestion_section}"
+            f"{booking_section}"
+            "For reference, here is a summary of your request:\n"
+            f"{(body or '')[:1000]}\n\n"
+            "Please let me know if you have any questions."
+        )
+        reply_text = format_general_response(
+            lead_name=sender_name or "there",
+            message=message,
+        )
+
+        # Follow-up and stage tracking workflow (unchanged)
+        if lead_id is not None:
+            follow_db = SessionLocal()
+            follow_service = FollowUpService(db=follow_db, logger=LOGGER)
+            try:
+                follow_service.cancel_pending_follow_ups(lead_id)
+                new_stage = _infer_stage_from_email(subject, body, booking_confirmed)
+                follow_service.update_lead_stage(lead_id, new_stage)
+            except Exception:
+                LOGGER.exception("Follow-up stage/schedule update failed for lead_id=%s", lead_id)
+            finally:
+                follow_service.close()
+
+        dry_run = bool(getattr(settings, "GMAIL_DRY_RUN", False)) or bool(
+            os.environ.get("GMAIL_DRY_RUN", "").lower() in ["1", "true", "yes"]
+        )
+        if dry_run:
+            LOGGER.info("[DRY RUN] Would reply to %s (%s) subject='Re: %s'", sender_email, msg_ref, subject)
+        else:
+            sent_ok = _send_reply_smtp(sender_email, f"Re: {subject}", reply_text)
+            if not sent_ok:
+                LOGGER.error("Failed to send SMTP reply for %s to %s", msg_ref, sender_email)
+                _log_ai_action(
+                    lead_id=lead_id,
+                    action_type="email_reply",
+                    description=f"Failed to send reply email for {msg_ref}",
+                    status="failed",
+                    completed_time=datetime.utcnow(),
+                )
+                return
+            _log_ai_action(
+                lead_id=lead_id,
+                action_type="email_reply",
+                description=f"Sent reply email for {msg_ref}",
+                status="completed",
+                completed_time=datetime.utcnow(),
+            )
+
+        mark_processed_cb()
+        LOGGER.info("Processed %s from %s", msg_ref, sender_email)
+    except Exception:
+        LOGGER.exception("Unexpected error processing %s", msg_ref)
+
+
+def poll_once_imap(max_results: int = 10) -> None:
+    """Poll Gmail via IMAP for unseen messages and auto-reply via SMTP."""
+    settings = get_settings()
+    username = getattr(settings, "GMAIL_ADDRESS", "") or ""
+    app_pw = getattr(settings, "GMAIL_APP_PASSWORD", "") or ""
+    if not (username and app_pw):
+        LOGGER.error("IMAP polling requires GMAIL_ADDRESS and GMAIL_APP_PASSWORD")
+        return
+
+    host = getattr(settings, "GMAIL_IMAP_HOST", "imap.gmail.com")
+    port = int(getattr(settings, "GMAIL_IMAP_PORT", 993))
+
+    with ImapClient(host=host, port=port, username=username, app_password=app_pw) as imapc:
+        uids = imapc.list_unseen(limit=max_results)
+        if not uids:
+            LOGGER.info("No unseen IMAP messages found")
+            return
+
+        LOGGER.info("Found %d unseen IMAP messages", len(uids))
+        for uid in uids:
+            try:
+                msg = imapc.fetch_message(uid)
+                sender_name = msg.get("sender_name") or ""
+                sender_email = msg.get("sender_email") or ""
+                subject = msg.get("subject") or ""
+                body = msg.get("body") or ""
+
+                # Filtering logic (match Gmail API flow)
+                if is_spam_or_automated(sender_email, subject, body):
+                    LOGGER.info("Filtered (spam): %s | %s", sender_email, subject)
+                    imapc.mark_processed(uid, label=PROCESSED_LABEL)
+                    continue
+                if not is_real_estate_related(subject, body):
+                    LOGGER.info("Filtered (not real estate): %s", subject)
+                    imapc.mark_processed(uid, label=PROCESSED_LABEL)
+                    continue
+
+                def _mark() -> None:
+                    imapc.mark_processed(uid, label=PROCESSED_LABEL)
+
+                _process_parsed_email(
+                    msg_ref=f"imap:{uid}",
+                    sender_name=sender_name,
+                    sender_email=sender_email,
+                    subject=subject,
+                    body=body,
+                    mark_processed_cb=_mark,
+                )
+            except Exception:
+                LOGGER.exception("Failed processing IMAP uid=%s", uid)
 
 
 def _log_ai_action(
@@ -835,6 +1202,11 @@ def process_message(service, msg_id: str, label_id: Optional[str]) -> None:
 
 def poll_once(max_results: int = 10) -> None:
     """Poll inbox once and process unread messages up to max_results."""
+    # Prefer IMAP in production when configured.
+    mode = (os.environ.get("GMAIL_READ_MODE") or os.environ.get("MAIL_READ_MODE") or "").strip().lower()
+    if mode == "imap":
+        return poll_once_imap(max_results=max_results)
+
     service = authenticate_gmail()
     if service is None:
         LOGGER.error("Cannot authenticate to Gmail; aborting poll")
