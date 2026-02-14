@@ -444,9 +444,13 @@ def poll_once_imap(max_results: int = 10) -> None:
 
     host = getattr(settings, "GMAIL_IMAP_HOST", "imap.gmail.com")
     port = int(getattr(settings, "GMAIL_IMAP_PORT", 993))
+    mailbox = os.environ.get("GMAIL_IMAP_MAILBOX", "INBOX")
+    gmail_query = os.environ.get("GMAIL_IMAP_QUERY", "in:inbox is:unread")
+
+    LOGGER.info("IMAP user=%s mailbox=%s query=%s", username, mailbox, gmail_query)
 
     with ImapClient(host=host, port=port, username=username, app_password=app_pw) as imapc:
-        uids = imapc.list_unseen(limit=max_results)
+        uids = imapc.list_unseen(mailbox=mailbox, limit=max_results, gmail_query=gmail_query)
         if not uids:
             LOGGER.info("No unseen IMAP messages found")
             return

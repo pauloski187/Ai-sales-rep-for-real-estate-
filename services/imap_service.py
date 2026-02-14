@@ -108,10 +108,17 @@ class ImapClient:
             raise RuntimeError("IMAP client not connected")
         return self._imap
 
-    def list_unseen(self, mailbox: str = "INBOX", limit: int = 10) -> List[str]:
-        # UID-based to be stable.
+    def list_unseen(self, mailbox: str = "INBOX", limit: int = 10, gmail_query: Optional[str] = None) -> List[str]:
+        """Return message UIDs for unseen mail.
+
+        If `gmail_query` is provided, use Gmail's IMAP extension `X-GM-RAW`
+        to match the Gmail web UI (example: `in:inbox is:unread`).
+        """
         self.imap.select(mailbox)
-        typ, data = self.imap.uid("SEARCH", None, "UNSEEN")
+        if gmail_query:
+            typ, data = self.imap.uid("SEARCH", None, "X-GM-RAW", gmail_query)
+        else:
+            typ, data = self.imap.uid("SEARCH", None, "UNSEEN")
         if typ != "OK" or not data or not data[0]:
             return []
         uids = data[0].decode("utf-8", errors="replace").split()
@@ -143,4 +150,3 @@ class ImapClient:
             self.imap.uid("STORE", uid, "+X-GM-LABELS", f"({label})")
         except Exception:
             LOGGER.debug("X-GM-LABELS not supported for uid=%s", uid)
-
