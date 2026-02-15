@@ -32,10 +32,41 @@ class LeadResponse(BaseModel):
     current_stage: Optional[str] = None
     stage_changed_at: Optional[datetime] = None
     last_contact_at: Optional[datetime] = None
+    # Frontend "Source" column compatibility
+    source: Optional[str] = None
+    source_identifier: Optional[str] = None
     notes: Optional[str]
 
     class Config:
         from_attributes = True
+
+
+def _to_lead_response(lead: crud.Lead) -> LeadResponse:
+    # Map DB fields to frontend-friendly names.
+    source_channel = getattr(lead, "source_channel", None)
+    source_identifier = getattr(lead, "source_identifier", None)
+    return LeadResponse(
+        id=lead.id,
+        name=getattr(lead, "name", None),
+        email=getattr(lead, "email", None),
+        phone=getattr(lead, "phone", None),
+        budget_min=getattr(lead, "budget_min", None),
+        budget_max=getattr(lead, "budget_max", None),
+        bedrooms=getattr(lead, "bedrooms", None),
+        bathrooms=getattr(lead, "bathrooms", None),
+        preferred_neighborhoods=getattr(lead, "preferred_neighborhoods", None),
+        must_have_features=getattr(lead, "must_have_features", None),
+        timeline=getattr(lead, "timeline", None),
+        status=str(getattr(lead, "status", "")),
+        temperature=getattr(lead, "temperature", None),
+        qualification_status=getattr(lead, "qualification_status", None),
+        current_stage=getattr(lead, "current_stage", None),
+        stage_changed_at=getattr(lead, "stage_changed_at", None),
+        last_contact_at=getattr(lead, "last_contact_at", None),
+        source=str(source_channel) if source_channel is not None else None,
+        source_identifier=source_identifier,
+        notes=getattr(lead, "notes", None),
+    )
 
 
 class LeadUpdateRequest(BaseModel):
@@ -76,7 +107,7 @@ def get_all_leads(
             leads = db.query(crud.Lead).filter(crud.Lead.status == status).offset(skip).limit(limit).all()
         else:
             leads = db.query(crud.Lead).order_by(crud.Lead.created_at.desc()).offset(skip).limit(limit).all()
-        return leads
+        return [_to_lead_response(lead) for lead in leads]
     except Exception as e:
         logger.error(f"Error retrieving leads: {e}")
         raise HTTPException(status_code=500, detail="Error retrieving leads")
@@ -96,7 +127,7 @@ def get_lead(lead_id: int, db: Session = Depends(get_db)):
         lead = crud.get_lead(db, lead_id)
         if not lead:
             raise HTTPException(status_code=404, detail="Lead not found")
-        return lead
+        return _to_lead_response(lead)
     except HTTPException:
         raise
     except Exception as e:
