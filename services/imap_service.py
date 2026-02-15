@@ -22,6 +22,19 @@ from typing import Optional, List, Dict, Any, Tuple
 
 LOGGER = logging.getLogger(__name__)
 
+def _quote_imap_string(value: str) -> str:
+    """Quote a string for IMAP commands.
+
+    IMAP servers (including Gmail) will treat spaces as separators unless the
+    string is quoted. This prevents errors like:
+      BAD [b'Could not parse command']
+    """
+    if value is None:
+        return '""'
+    # Avoid nested quoting; keep it simple and safe.
+    cleaned = str(value).replace('"', "").strip()
+    return f"\"{cleaned}\""
+
 
 def _decode_mime_header(value: str) -> str:
     if not value:
@@ -114,11 +127,28 @@ class ImapClient:
         If `gmail_query` is provided, use Gmail's IMAP extension `X-GM-RAW`
         to match the Gmail web UI (example: `in:inbox is:unread`).
         """
-        self.imap.select(mailbox)
+        typ, _ = self.imap.select(mailbox)
+        if typ != "OK":
+            LOGGER.error("Failed to select mailbox %s: %s", mailbox, typ)
+            return []
+
+        # Gmail queries contain spaces; must be quoted or Gmail returns BAD.
         if gmail_query:
-            typ, data = self.imap.uid("SEARCH", None, "X-GM-RAW", gmail_query)
+            try:
+                typ, data = self.imap.uid("SEARCH", None, "X-GM-RAW", _quote_imap_string(gmail_query))
+            except imaplib.IMAP4.error:
+                LOGGER.exception("X-GM-RAW search failed; falling back to UNSEEN")
+                typ, data = "NO", [b""]
         else:
-            typ, data = self.imap.uid("SEARCH", None, "UNSEEN")
+            typ, data = "NO", [b""]
+
+        if typ != "OK":
+            try:
+                typ, data = self.imap.uid("SEARCH", None, "UNSEEN")
+            except imaplib.IMAP4.error:
+                LOGGER.exception("UNSEEN search failed")
+                return []
+
         if typ != "OK" or not data or not data[0]:
             return []
         uids = data[0].decode("utf-8", errors="replace").split()
