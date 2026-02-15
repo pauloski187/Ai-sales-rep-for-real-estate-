@@ -35,6 +35,7 @@ class CalendarService:
         settings = get_settings()
         self.api_key = settings.cal_api_key
         self.event_type_id = settings.cal_event_type_id
+        self.enabled = bool(self.api_key) and int(self.event_type_id or 0) > 0
         self.base_url = "https://api.cal.com/v1"
         self.v2_base_url = "https://api.cal.com/v2"
         self.cal_api_version = "2024-09-04"
@@ -49,7 +50,13 @@ class CalendarService:
             "Content-Type": "application/json",
             "cal-api-version": self.cal_api_version,
         }
-        logger.info("CalendarService initialized with Cal.com API")
+        if self.enabled:
+            logger.info("CalendarService initialized with Cal.com API (eventTypeId=%s)", self.event_type_id)
+        else:
+            logger.warning(
+                "CalendarService disabled: set CAL_API_KEY and CAL_EVENT_TYPE_ID (current eventTypeId=%s)",
+                self.event_type_id,
+            )
 
     def parse_datetime(self, date_str: str, time_str: str) -> Optional[datetime]:
         """
@@ -176,6 +183,8 @@ class CalendarService:
         Returns:
             bool: True if available, False if conflict.
         """
+        if not self.enabled:
+            return False
         try:
             # Cal.com v2 slots endpoint returns available slots by date.
             # We query the requested day (and next day boundary) and match exact start time.
@@ -219,6 +228,8 @@ class CalendarService:
         Returns:
             List[datetime]: List of available time slots.
         """
+        if not self.enabled:
+            return []
         try:
             start_date = date.isoformat()
             end_date = (date + timedelta(days=14)).isoformat()
@@ -288,6 +299,8 @@ class CalendarService:
                 "error": str
             }
         """
+        if not self.enabled:
+            return {"success": False, "error": "Cal.com not configured. Set CAL_API_KEY and CAL_EVENT_TYPE_ID."}
         try:
             # Format times as ISO 8601 strings
             start_iso = start_time.isoformat()
@@ -341,12 +354,13 @@ class CalendarService:
                     "calendar_event_id": booking_data.get("uid"),
                 }
             else:
-                error_msg = (
-                    response.json().get("message", response.text)
-                    if response.text
-                    else f"HTTP {response.status_code}"
-                )
-                error_data = response.json() if response.text else {}
+                error_data = {}
+                error_msg = ""
+                try:
+                    error_data = response.json() if response.text else {}
+                    error_msg = error_data.get("message", response.text)
+                except Exception:
+                    error_msg = response.text or f"HTTP {response.status_code}"
                 logger.error(f"Cal.com API error: {error_msg}")
                 logger.error(f"Full error response: {error_data}")
                 logger.error(f"Response status: {response.status_code}")
