@@ -150,8 +150,9 @@ def book_showing(
             appointment_data = {
                 "lead_id": lead_id,
                 "property_address": property_address,
-                "scheduled_datetime": parsed_datetime,
-                "calendar_event_id": booking_uid,
+                # Match Appointment model + existing CRUD expectations.
+                "scheduled_time": parsed_datetime,
+                "cal_booking_id": booking_uid,
                 "status": "scheduled",
             }
             appointment = crud.create_appointment(db, **appointment_data)

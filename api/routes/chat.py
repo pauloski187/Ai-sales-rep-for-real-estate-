@@ -49,6 +49,8 @@ from typing import Dict, List
 import json
 import logging
 from datetime import datetime
+import asyncio
+import os
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -333,14 +335,27 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
                 messages.append(HumanMessage(content=request.message))
 
                 logger.info(f"📨 Invoking agent with {len(messages)} messages")
-                result = await agent_runnable.ainvoke(
-                    {"messages": messages},
-                    config={"recursion_limit": 25}  # Increase recursion limit for tool iterations
-                )
+                # Hard timeout so the frontend doesn't spin forever if Groq/LangGraph stalls.
+                try:
+                    result = await asyncio.wait_for(
+                        agent_runnable.ainvoke(
+                            {"messages": messages},
+                            config={"recursion_limit": 25},
+                        ),
+                        timeout=float(os.environ.get("CHAT_AGENT_TIMEOUT_SECONDS", "20") or "20"),
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning("Chat agent timed out for session=%s", request.session_id)
+                    result = None
                 logger.info(f"📩 Agent returned: {type(result)}")
                 
                 # Extract the text response from the result
-                if isinstance(result, dict) and "output" in result:
+                if result is None:
+                    ai_response = (
+                        "I'm taking a bit longer than expected to respond. "
+                        "Could you resend that, or share your budget, bedrooms, and preferred area?"
+                    )
+                elif isinstance(result, dict) and "output" in result:
                     ai_response = result["output"]
                 elif isinstance(result, dict) and "messages" in result:
                     # Get the last message
