@@ -24,7 +24,8 @@ _email_monitor_lock = threading.Lock()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    # Wildcard origins + credentials breaks browser CORS. We don't use cookies here.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["*"],
@@ -98,12 +99,20 @@ app.include_router(analytics.router, prefix="/api", tags=["analytics"])
 app.include_router(appointments.router, prefix="/api", tags=["appointments"])
 app.include_router(conversations.router, prefix="/api", tags=["conversations"])
 
+# Backwards-compatible aliases (some frontends call without `/api` prefix).
+app.include_router(chat.router, tags=["chat"])
+app.include_router(leads.router, tags=["leads"])
+app.include_router(analytics.router, tags=["analytics"])
+app.include_router(appointments.router, tags=["appointments"])
+app.include_router(conversations.router, tags=["conversations"])
+
 # Optional feature routers are loaded defensively so missing third-party
 # integrations do not block startup of core dashboard APIs.
 try:
     from backend.api.routes import follow_ups
 
     app.include_router(follow_ups.router, prefix="/api", tags=["follow_ups"])
+    app.include_router(follow_ups.router, tags=["follow_ups"])
 except Exception as err:
     logger.warning("Skipping follow_ups router: %s", err)
 
@@ -111,6 +120,7 @@ try:
     from backend.api.routes import properties
 
     app.include_router(properties.router, prefix="/api", tags=["properties"])
+    app.include_router(properties.router, tags=["properties"])
 except Exception as err:
     logger.warning("Skipping properties router: %s", err)
 

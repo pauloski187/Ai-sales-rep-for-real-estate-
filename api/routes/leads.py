@@ -7,6 +7,7 @@ from backend.database.models import LeadStatus
 from pydantic import BaseModel
 from typing import Optional, List
 import logging
+from datetime import datetime
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -26,6 +27,11 @@ class LeadResponse(BaseModel):
     must_have_features: Optional[str]
     timeline: Optional[str]
     status: str
+    temperature: Optional[str] = None
+    qualification_status: Optional[str] = None
+    current_stage: Optional[str] = None
+    stage_changed_at: Optional[datetime] = None
+    last_contact_at: Optional[datetime] = None
     notes: Optional[str]
 
     class Config:

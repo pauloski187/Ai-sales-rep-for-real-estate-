@@ -20,6 +20,7 @@ class AppointmentResponse(BaseModel):
     lead_id: Optional[int]
     property_address: str
     scheduled_datetime: datetime
+    scheduled_time: datetime
     duration_minutes: int
     status: str
     calendar_event_id: Optional[str]
@@ -68,6 +69,7 @@ def list_appointments(
                     lead_id=appt.lead_id,
                     property_address=appt.property_address,
                     scheduled_datetime=appt.scheduled_time,
+                    scheduled_time=appt.scheduled_time,
                     duration_minutes=60,
                     status=appt.status,
                     calendar_event_id=getattr(appt, "cal_booking_id", None),
@@ -104,6 +106,7 @@ def get_appointment(appointment_id: int, db: Session = Depends(get_db)):
             lead_id=appt.lead_id,
             property_address=appt.property_address,
             scheduled_datetime=appt.scheduled_time,
+            scheduled_time=appt.scheduled_time,
             duration_minutes=60,
             status=appt.status,
             calendar_event_id=getattr(appt, "cal_booking_id", None),
@@ -143,6 +146,7 @@ def update_appointment(appointment_id: int, payload: dict, db: Session = Depends
             lead_id=appt.lead_id,
             property_address=appt.property_address,
             scheduled_datetime=appt.scheduled_time,
+            scheduled_time=appt.scheduled_time,
             duration_minutes=60,
             status=appt.status,
             calendar_event_id=getattr(appt, "cal_booking_id", None),
