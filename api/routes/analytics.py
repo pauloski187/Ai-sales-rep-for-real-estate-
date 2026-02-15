@@ -105,11 +105,12 @@ async def get_ai_activity(
 
     The feed includes records from the last 24 hours and is sorted newest-first.
     """
-    try:
-        activities: List[Dict] = []
-        activity_id = 1
-        yesterday = datetime.utcnow() - timedelta(hours=24)
+    activities: List[Dict] = []
+    activity_id = 1
+    yesterday = datetime.utcnow() - timedelta(hours=24)
 
+    # Leads
+    try:
         recent_leads = (
             db.query(models.Lead)
             .filter(models.Lead.created_at >= yesterday)
@@ -117,8 +118,8 @@ async def get_ai_activity(
             .limit(limit)
             .all()
         )
-
         for lead in recent_leads:
+            ts = getattr(lead, "created_at", None) or datetime.utcnow()
             activities.append(
                 {
                     "id": activity_id,
@@ -130,24 +131,28 @@ async def get_ai_activity(
                         f"${lead.budget_max if lead.budget_max is not None else 'Any budget'}"
                     ),
                     "status": "completed",
-                    "timestamp": lead.created_at,
+                    "timestamp": ts,
                 }
             )
             activity_id += 1
 
-            if lead.status in ["hot", "warm"]:
+            if getattr(lead, "status", None) in ["hot", "warm"]:
                 activities.append(
                     {
                         "id": activity_id,
                         "type": "lead_qualified",
-                        "title": f"Lead qualified as {lead.status.upper()}",
+                        "title": f"Lead qualified as {str(lead.status).upper()}",
                         "description": f"{lead.name or 'Lead'} - {lead.timeline or 'Timeline unknown'}",
                         "status": "completed",
-                        "timestamp": lead.created_at,
+                        "timestamp": ts,
                     }
                 )
                 activity_id += 1
+    except Exception:
+        logger.exception("Error building lead portion of AI activity feed")
 
+    # Appointments
+    try:
         recent_appointments = (
             db.query(models.Appointment)
             .filter(models.Appointment.scheduled_time >= yesterday)
@@ -157,21 +162,24 @@ async def get_ai_activity(
         )
 
         for appt in recent_appointments:
+            ts = getattr(appt, "scheduled_time", None) or datetime.utcnow()
+            addr = getattr(appt, "property_address", None) or "Property"
             activities.append(
                 {
                     "id": activity_id,
                     "type": "appointment_booked",
                     "title": "Showing booked",
-                    "description": (
-                        f"{appt.property_address} - "
-                        f"{appt.scheduled_time.strftime('%b %d, %I:%M %p')}"
-                    ),
-                    "status": "completed" if appt.status == "scheduled" else "in_progress",
-                    "timestamp": appt.scheduled_time,
+                    "description": f"{addr} - {ts.strftime('%b %d, %I:%M %p')}",
+                    "status": "completed" if getattr(appt, "status", None) == "scheduled" else "in_progress",
+                    "timestamp": ts,
                 }
             )
             activity_id += 1
+    except Exception:
+        logger.exception("Error building appointments portion of AI activity feed")
 
+    # Conversations
+    try:
         recent_conversations = (
             db.query(models.Conversation)
             .filter(models.Conversation.created_at >= yesterday)
@@ -181,25 +189,24 @@ async def get_ai_activity(
         )
 
         for conv in recent_conversations:
+            ts = getattr(conv, "created_at", None) or datetime.utcnow()
+            session_id = (getattr(conv, "session_id", None) or "")[:8] or "unknown"
             activities.append(
                 {
                     "id": activity_id,
                     "type": "conversation_started",
                     "title": "New conversation started",
-                    "description": f"Session: {conv.session_id[:8]}...",
+                    "description": f"Session: {session_id}...",
                     "status": "completed",
-                    "timestamp": conv.created_at,
+                    "timestamp": ts,
                 }
             )
             activity_id += 1
-
-        activities.sort(key=lambda item: item["timestamp"], reverse=True)
-        activities = activities[:limit]
-
-        return AIActivityResponse(activities=activities)
     except Exception:
-        logger.exception("Error building AI activity feed")
-        return AIActivityResponse(activities=[])
+        logger.exception("Error building conversations portion of AI activity feed")
+
+    activities.sort(key=lambda item: item.get("timestamp") or datetime.min, reverse=True)
+    return AIActivityResponse(activities=activities[:limit])
 
 
 @router.get("/analytics/dashboard-stats", response_model=DashboardStats)
