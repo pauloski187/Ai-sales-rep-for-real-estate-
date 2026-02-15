@@ -1,7 +1,10 @@
-"""Pydantic schemas package"""
+"""Pydantic schemas package.
 
-from .chat import ChatRequest, ChatResponse
-from .lead import LeadCreate, LeadOut
-from .appointment import AppointmentCreate, AppointmentOut
+Keep this module import-safe: avoid importing optional/placeholder schema files
+at package import time, because that can crash app startup during deployment.
 
-__all__ = ["ChatRequest", "ChatResponse", "LeadCreate", "LeadOut", "AppointmentCreate", "AppointmentOut"]
+Import schemas directly from their modules, e.g.:
+- `from backend.schemas.profile import ProfileResponse`
+"""
+
+__all__ = []
