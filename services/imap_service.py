@@ -121,16 +121,29 @@ class ImapClient:
             raise RuntimeError("IMAP client not connected")
         return self._imap
 
-    def list_unseen(self, mailbox: str = "INBOX", limit: int = 10, gmail_query: Optional[str] = None) -> List[str]:
+    def list_unseen(
+        self,
+        mailbox: str = "INBOX",
+        limit: int = 10,
+        gmail_query: Optional[str] = None,
+        since_date: Optional[str] = None,
+    ) -> List[str]:
         """Return message UIDs for unseen mail.
 
         If `gmail_query` is provided, use Gmail's IMAP extension `X-GM-RAW`
         to match the Gmail web UI (example: `in:inbox is:unread`).
+
+        If `since_date` is provided (IMAP date like '15-Jan-2026'), enforce a
+        date filter so ancient unread emails do not starve new ones.
         """
         typ, _ = self.imap.select(mailbox)
         if typ != "OK":
             LOGGER.error("Failed to select mailbox %s: %s", mailbox, typ)
             return []
+
+        criteria: list[str] = ["UNSEEN"]
+        if since_date:
+            criteria += ["SINCE", since_date]
 
         # Gmail queries contain spaces; must be quoted or Gmail returns BAD.
         if gmail_query:
@@ -144,16 +157,19 @@ class ImapClient:
 
         if typ != "OK":
             try:
-                typ, data = self.imap.uid("SEARCH", None, "UNSEEN")
+                typ, data = self.imap.uid("SEARCH", None, *criteria)
             except imaplib.IMAP4.error:
-                LOGGER.exception("UNSEEN search failed")
+                LOGGER.exception("IMAP SEARCH failed (criteria=%s)", criteria)
                 return []
 
         if typ != "OK" or not data or not data[0]:
             return []
         uids = data[0].decode("utf-8", errors="replace").split()
-        # Process oldest-first
-        return uids[: max(0, int(limit))]
+        # Prefer newest UIDs when limiting so recent mail is not starved.
+        lim = max(0, int(limit))
+        if lim:
+            return uids[-lim:]
+        return uids
 
     def fetch_message(self, uid: str) -> Dict[str, Any]:
         typ, data = self.imap.uid("FETCH", uid, "(RFC822)")
@@ -163,12 +179,14 @@ class ImapClient:
         msg = email.message_from_bytes(raw)
         from_name, from_email = parseaddr(msg.get("From", "") or "")
         subject = _decode_mime_header(msg.get("Subject", "") or "")
+        date_str = (msg.get("Date", "") or "").strip()
         body = _extract_text(msg)
         return {
             "uid": uid,
             "sender_name": _decode_mime_header(from_name or ""),
             "sender_email": (from_email or "").strip(),
             "subject": subject,
+            "date": date_str,
             "body": body,
         }
 

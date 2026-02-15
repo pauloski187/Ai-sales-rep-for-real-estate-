@@ -635,6 +635,9 @@ def _process_parsed_email(
 
 def poll_once_imap(max_results: int = 10) -> None:
     """Poll Gmail via IMAP for unseen messages and auto-reply via SMTP."""
+    from datetime import timedelta
+    from email.utils import parsedate_to_datetime
+
     settings = get_settings()
     username = getattr(settings, "GMAIL_ADDRESS", "") or ""
     app_pw = getattr(settings, "GMAIL_APP_PASSWORD", "") or ""
@@ -644,25 +647,85 @@ def poll_once_imap(max_results: int = 10) -> None:
 
     host = getattr(settings, "GMAIL_IMAP_HOST", "imap.gmail.com")
     port = int(getattr(settings, "GMAIL_IMAP_PORT", 993))
-    mailbox = os.environ.get("GMAIL_IMAP_MAILBOX", "INBOX")
-    gmail_query = os.environ.get("GMAIL_IMAP_QUERY", "in:inbox is:unread")
+    mailbox = "INBOX"  # Always process INBOX, not All Mail, to match expectations.
 
-    LOGGER.info("IMAP user=%s mailbox=%s query=%s", username, mailbox, gmail_query)
+    # Only check emails from last 30 days (prevents ancient unread notifications).
+    days = int(os.environ.get("GMAIL_IMAP_SINCE_DAYS", "30") or "30")
+    date_since = (datetime.now() - timedelta(days=days)).strftime("%d-%b-%Y")
+
+    # Optional Gmail raw query override; enforce date filter even if provided.
+    gmail_query = (os.environ.get("GMAIL_IMAP_QUERY") or "").strip() or None
+    if gmail_query:
+        lowered = gmail_query.lower()
+        if "newer_than:" not in lowered and "after:" not in lowered:
+            gmail_query = f"{gmail_query} newer_than:{days}d"
+
+    LOGGER.info("📂 Selected mailbox: %s", mailbox)
+    LOGGER.info("🔍 IMAP Search: Inbox unread since %s", date_since)
+    LOGGER.info("IMAP user=%s mailbox=%s query=%s", username, mailbox, gmail_query or "(UNSEEN SINCE)")
 
     with ImapClient(host=host, port=port, username=username, app_password=app_pw) as imapc:
-        uids = imapc.list_unseen(mailbox=mailbox, limit=max_results, gmail_query=gmail_query)
+        try:
+            status, select_data = imapc.imap.select(mailbox)
+            LOGGER.info("📊 Mailbox status: %s", select_data)
+        except Exception:
+            LOGGER.exception("Failed selecting mailbox %s", mailbox)
+
+        uids = imapc.list_unseen(
+            mailbox=mailbox,
+            limit=max_results,
+            gmail_query=gmail_query,
+            since_date=date_since,
+        )
         if not uids:
             LOGGER.info("No unseen IMAP messages found")
             return
 
-        LOGGER.info("Found %d unseen IMAP messages", len(uids))
+        # Reverse list so newest emails are processed first.
+        uids = list(reversed(uids))
+        LOGGER.info("📊 Found %d recent unread emails", len(uids))
+        LOGGER.info("📧 Processing %d emails (newest first)", len(uids))
+
         for uid in uids:
             try:
                 msg = imapc.fetch_message(uid)
                 sender_name = msg.get("sender_name") or ""
                 sender_email = msg.get("sender_email") or ""
                 subject = msg.get("subject") or ""
+                email_date_str = msg.get("date") or ""
                 body = msg.get("body") or ""
+
+                # Validate age (skip if older than N days).
+                email_date = None
+                recent = True
+                try:
+                    email_date = parsedate_to_datetime(email_date_str) if email_date_str else None
+                    if email_date:
+                        cutoff = datetime.now(email_date.tzinfo) - timedelta(days=days)
+                        if email_date < cutoff:
+                            recent = False
+                except Exception:
+                    # If date parsing fails, process anyway (but skip-list still applies).
+                    email_date = None
+                    recent = True
+
+                LOGGER.info(
+                    f"""
+╔════════════════════════════════════════════════════════
+║ IMAP MESSAGE DEBUG:
+║ Subject: {subject}
+║ From: {sender_email}
+║ Date: {email_date_str}
+║ Age: {(datetime.now(email_date.tzinfo) - email_date).days if email_date else 'unknown'} days old
+║ Processing: {'YES' if recent else 'NO (too old)'}
+╚════════════════════════════════════════════════════════
+""".rstrip()
+                )
+
+                if not recent:
+                    LOGGER.info("⏭️  SKIPPED (too old): %s | %s", email_date_str, subject)
+                    imapc.mark_processed(uid, label=PROCESSED_LABEL)
+                    continue
 
                 # Filtering logic (match Gmail API flow)
                 if should_skip_email(sender_email, subject):
