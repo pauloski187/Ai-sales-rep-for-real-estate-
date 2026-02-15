@@ -1,4 +1,69 @@
 from __future__ import annotations
+
+def should_skip_email(from_email: str, subject: str) -> bool:
+    """
+    Check if email should be skipped (not processed at all).
+    Returns True if email is spam/automated/not real estate.
+    """
+    from_lower = (from_email or "").lower()
+    subject_lower = (subject or "").lower()
+
+    # Banking/Financial - NEVER real estate inquiries
+    BANK_PATTERNS = [
+        "@ubagroup.com",
+        "@gtbank.com",
+        "@zenithbank.com",
+        "@firstbank",
+        "@accessbank",
+        "@fidelitybank",
+        "estatement@",
+        "alert@",
+        "notification@",
+        "bankstatement",
+        "transaction",
+        "account statement",
+    ]
+
+    # Social Media - NEVER real estate inquiries
+    SOCIAL_PATTERNS = [
+        "@twitter.com",
+        "info@twitter",
+        "notify@twitter",
+        "@facebook.com",
+        "@linkedin.com",
+        "@instagram.com",
+        "notifications@",
+        "updates@",
+    ]
+
+    # Automated/System - NEVER real estate inquiries
+    AUTOMATED_PATTERNS = [
+        "noreply@",
+        "no-reply@",
+        "donotreply@",
+        "automated@",
+        "system@",
+        "mailer-daemon@",
+    ]
+
+    # Newsletters/Digests - NEVER real estate inquiries
+    NEWSLETTER_PATTERNS = [
+        "@quora.com",
+        "digest@",
+        "newsletter@",
+        "@medium.com",
+        "@substack.com",
+    ]
+
+    # Check all patterns
+    ALL_PATTERNS = BANK_PATTERNS + SOCIAL_PATTERNS + AUTOMATED_PATTERNS + NEWSLETTER_PATTERNS
+
+    for pattern in ALL_PATTERNS:
+        if pattern in from_lower or pattern in subject_lower:
+            return True  # Skip this email!
+
+    return False  # Process this email
+
 import os
 import re
 import base64
@@ -69,10 +134,27 @@ import time
 import logging
 from datetime import datetime
 from typing import Optional
+import json
 
-from googleapiclient.errors import HttpError
+try:
+    from googleapiclient.errors import HttpError
+except Exception:  # pragma: no cover
+    # Allows importing this module in minimal environments (ex: local scripts/tests)
+    # even if Google client libs aren't installed.
+    HttpError = Exception  # type: ignore[assignment]
 
-from backend.services.gmail_service import authenticate_gmail, send_email
+def _get_gmail_fns():
+    """
+    Import Gmail send/auth lazily so this module can be imported in minimal
+    environments without optional email dependencies.
+    """
+    from backend.services import gmail_service  # local import by design
+
+    return (
+        gmail_service.authenticate_gmail,
+        gmail_service.send_email,
+        gmail_service.send_email_smtp,
+    )
 from backend.services.imap_service import ImapClient
 from backend.services.calendar_service import CalendarService
 from backend.services.property_matcher import PropertyMatcher
@@ -132,8 +214,95 @@ if not LOGGER.handlers:
 
 PROCESSED_LABEL = "REALTY_PROCESSED"
 
+CLASSIFICATION_PROMPT = """You are a STRICT real estate inquiry classifier.
+ONLY classify as real estate (true) if the email EXPLICITLY:
+1. Asks about buying, renting, or selling a house/apartment/land
+2. Mentions specific property requirements (bedrooms, location, budget)
+3. Is clearly from a potential buyer/renter/tenant
+
+CLASSIFY AS NOT REAL ESTATE (false) if email is:
+- Bank statements or financial alerts
+- Social media notifications
+- Newsletters or digests
+- System/automated messages
+- Marketing/promotional content
+- Anything OTHER than someone genuinely interested in property
+
+Email to classify:
+From: {from_email}
+Subject: {subject}
+Body: {body}
+
+Return ONLY: {{"is_real_estate": true/false, "reason": "brief explanation"}}"""
+
+
+def classify_with_ai(from_email: str, subject: str, body: str) -> tuple[bool, str]:
+    """
+    Strictly classify whether an email is a real estate inquiry.
+    Safety default: if classification fails, return (False, <reason>) so we do not reply incorrectly.
+    """
+    try:
+        from langchain_groq import ChatGroq
+
+        settings = get_settings()
+        llm = ChatGroq(
+            api_key=getattr(settings, "groq_api_key", None) or getattr(settings, "GROQ_API_KEY", None),
+            model_name="llama-3.3-70b-versatile",
+            temperature=0,
+        )
+        prompt = CLASSIFICATION_PROMPT.format(
+            from_email=from_email or "",
+            subject=subject or "",
+            body=(body or "")[:8000],
+        )
+        resp = llm.invoke(prompt)
+        content = (getattr(resp, "content", "") or "").strip()
+
+        # Handle code fences / extra text defensively.
+        if "```" in content:
+            content = content.replace("```json", "").replace("```", "").strip()
+        if not content.startswith("{"):
+            m = re.search(r"\{.*\}", content, re.DOTALL)
+            if m:
+                content = m.group(0)
+
+        data = json.loads(content)
+        is_re = bool(data.get("is_real_estate", False))
+        reason = str(data.get("reason", "") or "").strip()
+        return is_re, reason or ("classified as real estate" if is_re else "classified as not real estate")
+    except Exception as e:
+        LOGGER.error("AI classification failed; defaulting to NOT REAL ESTATE. err=%s", e)
+        return False, f"AI classification failed: {e}"
+
+
+def _log_email_decision(
+    *,
+    from_email: str,
+    subject: str,
+    skipped: bool,
+    is_real_estate: bool,
+    reason: str,
+) -> None:
+    action = "CREATING LEAD & REPLYING" if is_real_estate else "IGNORING"
+    LOGGER.info(
+        f"""
+╔══════════════════════════════════════════════════════
+║ EMAIL DECISION:
+║ From: {from_email}
+║ Subject: {subject}
+║
+║ Domain Check: {'SKIPPED (spam domain)' if skipped else 'PASSED'}
+║ AI Classification: {'REAL ESTATE' if is_real_estate else 'NOT REAL ESTATE'}
+║ Reason: {reason}
+║ Action: {action}
+╚══════════════════════════════════════════════════════
+""".rstrip()
+    )
+
+
 def _send_reply(sender_email: str, subject: str, reply_text: str) -> bool:
     # Uses Resend via backend.services.gmail_service.send_email()
+    _, send_email, _ = _get_gmail_fns()
     return send_email(sender_email, subject, reply_text)
 
 
@@ -145,6 +314,7 @@ def _process_parsed_email(
     subject: str,
     body: str,
     mark_processed_cb,
+    preclassification: Optional[tuple[bool, str]] = None,
 ) -> None:
     """Core processing that doesn't depend on Gmail API message objects."""
     try:
@@ -154,6 +324,36 @@ def _process_parsed_email(
         our_address = getattr(settings, "GMAIL_ADDRESS", "")
         if sender_email and our_address and sender_email.lower() == our_address.lower():
             LOGGER.info("Skipping %s: from self", msg_ref)
+            mark_processed_cb()
+            return
+
+        # Hard-block: never process or reply to skip-list senders/subjects.
+        if should_skip_email(sender_email, subject):
+            LOGGER.info("Skipping %s: skip list matched (%s | %s)", msg_ref, sender_email, subject)
+            _log_email_decision(
+                from_email=sender_email,
+                subject=subject,
+                skipped=True,
+                is_real_estate=False,
+                reason="skip list matched",
+            )
+            mark_processed_cb()
+            return
+
+        # Strict AI classification BEFORE any AI extraction / lead creation.
+        if preclassification is None:
+            LOGGER.info("📧 CHECKING with AI: %s | %s", sender_email, subject)
+            is_real_estate, reason = classify_with_ai(sender_email, subject, body)
+        else:
+            is_real_estate, reason = preclassification
+        _log_email_decision(
+            from_email=sender_email,
+            subject=subject,
+            skipped=False,
+            is_real_estate=is_real_estate,
+            reason=reason,
+        )
+        if not is_real_estate:
             mark_processed_cb()
             return
 
@@ -465,12 +665,41 @@ def poll_once_imap(max_results: int = 10) -> None:
                 body = msg.get("body") or ""
 
                 # Filtering logic (match Gmail API flow)
-                if is_spam_or_automated(sender_email, subject, body):
-                    LOGGER.info("Filtered (spam): %s | %s", sender_email, subject)
+                if should_skip_email(sender_email, subject):
+                    LOGGER.info("⏭️  SKIPPED (automated/spam): %s | %s", sender_email, subject)
+                    LOGGER.info("Filtered (skip list): %s | %s", sender_email, subject)
+                    _log_email_decision(
+                        from_email=sender_email,
+                        subject=subject,
+                        skipped=True,
+                        is_real_estate=False,
+                        reason="skip list matched",
+                    )
                     imapc.mark_processed(uid, label=PROCESSED_LABEL)
                     continue
-                if not is_real_estate_related(subject, body):
-                    LOGGER.info("Filtered (not real estate): %s", subject)
+                if is_spam_or_automated(sender_email, subject, body):
+                    LOGGER.info("⏭️  SKIPPED (automated/spam): %s | %s", sender_email, subject)
+                    LOGGER.info("Filtered (spam): %s | %s", sender_email, subject)
+                    _log_email_decision(
+                        from_email=sender_email,
+                        subject=subject,
+                        skipped=False,
+                        is_real_estate=False,
+                        reason="spam/automated filter matched",
+                    )
+                    imapc.mark_processed(uid, label=PROCESSED_LABEL)
+                    continue
+
+                LOGGER.info("📧 CHECKING with AI: %s | %s", sender_email, subject)
+                is_real_estate, reason = classify_with_ai(sender_email, subject, body)
+                _log_email_decision(
+                    from_email=sender_email,
+                    subject=subject,
+                    skipped=False,
+                    is_real_estate=is_real_estate,
+                    reason=reason,
+                )
+                if not is_real_estate:
                     imapc.mark_processed(uid, label=PROCESSED_LABEL)
                     continue
 
@@ -484,6 +713,7 @@ def poll_once_imap(max_results: int = 10) -> None:
                     subject=subject,
                     body=body,
                     mark_processed_cb=_mark,
+                    preclassification=(is_real_estate, reason),
                 )
             except Exception:
                 LOGGER.exception("Failed processing IMAP uid=%s", uid)
@@ -791,7 +1021,12 @@ Return ONLY valid JSON, no markdown, no explanation."""
         }
 
 
-def process_message(service, msg_id: str, label_id: Optional[str]) -> None:
+def process_message(
+    service,
+    msg_id: str,
+    label_id: Optional[str],
+    preclassification: Optional[tuple[bool, str]] = None,
+) -> None:
     """Process a single Gmail message by replying and labeling it."""
     try:
         msg = service.users().messages().get(userId="me", id=msg_id, format="full").execute()
@@ -832,7 +1067,47 @@ def process_message(service, msg_id: str, label_id: Optional[str]) -> None:
             LOGGER.info("Skipping message %s: from self", msg_id)
             return
 
-        # Filtering is now handled in poll_once; no redundant checks here.
+        # Redundant hard-block: never process or reply to skip-list senders/subjects.
+        if should_skip_email(sender_email, subject):
+            LOGGER.info("Filtered (skip list): %s | %s", sender_email, subject)
+            _log_email_decision(
+                from_email=sender_email,
+                subject=subject,
+                skipped=True,
+                is_real_estate=False,
+                reason="skip list matched",
+            )
+            try:
+                mods = {"removeLabelIds": ["UNREAD"]}
+                if label_id:
+                    mods["addLabelIds"] = [label_id]
+                service.users().messages().modify(userId="me", id=msg_id, body=mods).execute()
+            except Exception:
+                LOGGER.exception("Failed to mark skip-list email as processed: %s", msg_id)
+            return
+
+        # Strict AI classification BEFORE any AI extraction / lead creation.
+        if preclassification is None:
+            LOGGER.info("📧 CHECKING with AI: %s | %s", sender_email, subject)
+            is_real_estate, reason = classify_with_ai(sender_email, subject, body)
+        else:
+            is_real_estate, reason = preclassification
+        _log_email_decision(
+            from_email=sender_email,
+            subject=subject,
+            skipped=False,
+            is_real_estate=is_real_estate,
+            reason=reason,
+        )
+        if not is_real_estate:
+            try:
+                mods = {"removeLabelIds": ["UNREAD"]}
+                if label_id:
+                    mods["addLabelIds"] = [label_id]
+                service.users().messages().modify(userId="me", id=msg_id, body=mods).execute()
+            except Exception:
+                LOGGER.exception("Failed to mark not-real-estate email as processed: %s", msg_id)
+            return
 
         # Fallback AI payload so downstream logic is safe even if extraction fails.
         ai_info: dict = {
@@ -1137,6 +1412,7 @@ def process_message(service, msg_id: str, label_id: Optional[str]) -> None:
             # Try sending reply via Gmail API
             sent_ok = False
             try:
+                _, send_email, _ = _get_gmail_fns()
                 sent_ok = send_email(sender_email, f"Re: {subject}", reply_text)
             except Exception:
                 LOGGER.exception("Gmail API send failed for message %s; will try SMTP fallback", msg_id)
@@ -1145,6 +1421,7 @@ def process_message(service, msg_id: str, label_id: Optional[str]) -> None:
             if not sent_ok:
                 app_pw = settings.GMAIL_APP_PASSWORD
                 if app_pw:
+                    _, _, send_email_smtp = _get_gmail_fns()
                     smtp_result = send_email_smtp(
                         smtp_host="smtp.gmail.com",
                         smtp_port=587,
@@ -1197,6 +1474,7 @@ def poll_once(max_results: int = 10) -> None:
     if mode == "imap":
         return poll_once_imap(max_results=max_results)
 
+    authenticate_gmail, _, _ = _get_gmail_fns()
     service = authenticate_gmail()
     if service is None:
         LOGGER.error("Cannot authenticate to Gmail; aborting poll")
@@ -1238,8 +1516,34 @@ def poll_once(max_results: int = 10) -> None:
             LOGGER.info("📧 Body preview: %s", body_preview or "(empty)")
 
             # --- Filtering logic ---
+            if should_skip_email(sender_email, subject):
+                LOGGER.info("⏭️  SKIPPED (automated/spam): %s | %s", sender_email, subject)
+                LOGGER.info("❌ Filtered (skip list): %s | %s", sender_email, subject)
+                _log_email_decision(
+                    from_email=sender_email,
+                    subject=subject,
+                    skipped=True,
+                    is_real_estate=False,
+                    reason="skip list matched",
+                )
+                try:
+                    mods = {"removeLabelIds": ["UNREAD"]}
+                    if label_id:
+                        mods["addLabelIds"] = [label_id]
+                    service.users().messages().modify(userId="me", id=msg_id, body=mods).execute()
+                except Exception as e:
+                    LOGGER.error(f"Failed to mark skip-list as processed: {e}")
+                continue
             if is_spam_or_automated(sender_email, subject, body):
+                LOGGER.info("⏭️  SKIPPED (automated/spam): %s | %s", sender_email, subject)
                 LOGGER.info(f"❌ Filtered (spam): {sender_email} | {subject}")
+                _log_email_decision(
+                    from_email=sender_email,
+                    subject=subject,
+                    skipped=False,
+                    is_real_estate=False,
+                    reason="spam/automated filter matched",
+                )
                 try:
                     mods = {"removeLabelIds": ["UNREAD"]}
                     if label_id:
@@ -1249,19 +1553,26 @@ def poll_once(max_results: int = 10) -> None:
                     LOGGER.error(f"Failed to mark spam as processed: {e}")
                 continue
 
-            if not is_real_estate_related(subject, body):
-                LOGGER.info(f"❌ Filtered (not real estate): {subject}")
+            LOGGER.info("📧 CHECKING with AI: %s | %s", sender_email, subject)
+            is_real_estate, reason = classify_with_ai(sender_email, subject, body)
+            _log_email_decision(
+                from_email=sender_email,
+                subject=subject,
+                skipped=False,
+                is_real_estate=is_real_estate,
+                reason=reason,
+            )
+            if not is_real_estate:
                 try:
                     mods = {"removeLabelIds": ["UNREAD"]}
                     if label_id:
                         mods["addLabelIds"] = [label_id]
                     service.users().messages().modify(userId="me", id=msg_id, body=mods).execute()
                 except Exception as e:
-                    LOGGER.error(f"Failed to mark non-real-estate as processed: {e}")
+                    LOGGER.error(f"Failed to mark not-real-estate as processed: {e}")
                 continue
 
-            # If we get here, it's a real estate lead
-            LOGGER.info(f"✅ Real estate lead detected: {subject}")
+            LOGGER.info("✅ Real estate lead detected: %s", subject)
             if dry_run:
                 LOGGER.info(f"[DRY RUN] Would process and reply to: {sender_email} | {subject} | {body[:100]!r}")
                 try:
@@ -1274,7 +1585,7 @@ def poll_once(max_results: int = 10) -> None:
                 continue
 
             # Actually process (call process_message)
-            process_message(service, msg_id, label_id)
+            process_message(service, msg_id, label_id, preclassification=(is_real_estate, reason))
 
     except HttpError as he:
         LOGGER.exception("Gmail API error during poll: %s", he)
