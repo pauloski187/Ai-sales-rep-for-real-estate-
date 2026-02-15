@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, func
-from backend.database.models import Lead, Conversation, ConversationMessage, Appointment
+from backend.database.models import Lead, Conversation, ConversationMessage, Appointment, AgentProfile
 from datetime import datetime
 from typing import Optional, List
 import json
@@ -209,4 +209,90 @@ def create_appointment(db: Session, **kwargs) -> Appointment:
     except Exception as e:
         db.rollback()
         logger.error(f"Error creating appointment: {e}")
+        raise
+
+# --- Agent Profile CRUD ---
+
+def get_agent_profile(db: Session) -> AgentProfile:
+    """Get agent profile, create a default row if none exists."""
+    profile = db.query(AgentProfile).first()
+    if profile:
+        return profile
+
+    try:
+        profile = AgentProfile(full_name="Agent", title="Real Estate Agent")
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+        return profile
+    except Exception as e:
+        db.rollback()
+        logger.error("Error creating default agent profile: %s", e)
+        raise
+
+
+def update_agent_profile(db: Session, updates: dict) -> AgentProfile:
+    """Update agent profile with provided fields."""
+    profile = get_agent_profile(db)
+    try:
+        for field, value in (updates or {}).items():
+            if value is None:
+                continue
+            if hasattr(profile, field):
+                setattr(profile, field, value)
+
+        profile.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(profile)
+        return profile
+    except Exception as e:
+        db.rollback()
+        logger.error("Error updating agent profile: %s", e)
+        raise
+
+
+def update_profile_photo(db: Session, photo_url: str) -> AgentProfile:
+    """Update profile photo URL."""
+    profile = get_agent_profile(db)
+    try:
+        profile.photo_url = photo_url
+        profile.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(profile)
+        return profile
+    except Exception as e:
+        db.rollback()
+        logger.error("Error updating profile photo: %s", e)
+        raise
+
+
+def update_ai_settings(db: Session, settings: dict) -> AgentProfile:
+    """Merge-update AI settings."""
+    profile = get_agent_profile(db)
+    try:
+        current = profile.ai_settings or {}
+        profile.ai_settings = {**current, **(settings or {})}
+        profile.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(profile)
+        return profile
+    except Exception as e:
+        db.rollback()
+        logger.error("Error updating AI settings: %s", e)
+        raise
+
+
+def update_notification_settings(db: Session, settings: dict) -> AgentProfile:
+    """Merge-update notification settings."""
+    profile = get_agent_profile(db)
+    try:
+        current = profile.notification_settings or {}
+        profile.notification_settings = {**current, **(settings or {})}
+        profile.updated_at = datetime.utcnow()
+        db.commit()
+        db.refresh(profile)
+        return profile
+    except Exception as e:
+        db.rollback()
+        logger.error("Error updating notification settings: %s", e)
         raise

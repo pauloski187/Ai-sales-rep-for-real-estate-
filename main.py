@@ -5,7 +5,7 @@ import threading
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.api.routes import analytics, appointments, chat, conversations, leads
+from backend.api.routes import analytics, appointments, chat, conversations, leads, profile
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,23 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"],
 )
+
+
+@app.on_event("startup")
+async def create_tables_event() -> None:
+    """
+    Temporary safety net: create tables on startup so newly-added models
+    (like AgentProfile) don't require a manual migration step to start.
+    """
+    try:
+        from backend.database.connection import engine
+        from backend.database.connection import Base
+        from backend.database import models  # noqa: F401  Ensures models register with Base
+
+        Base.metadata.create_all(bind=engine)
+        logger.info("DB tables ensured (create_all).")
+    except Exception as e:
+        logger.error("Failed creating DB tables on startup: %s", e, exc_info=True)
 
 
 @app.on_event("startup")
@@ -98,6 +115,7 @@ app.include_router(leads.router, prefix="/api", tags=["leads"])
 app.include_router(analytics.router, prefix="/api", tags=["analytics"])
 app.include_router(appointments.router, prefix="/api", tags=["appointments"])
 app.include_router(conversations.router, prefix="/api", tags=["conversations"])
+app.include_router(profile.router, prefix="/api", tags=["profile"])
 
 # Backwards-compatible aliases (some frontends call without `/api` prefix).
 app.include_router(chat.router, tags=["chat"])
@@ -105,6 +123,7 @@ app.include_router(leads.router, tags=["leads"])
 app.include_router(analytics.router, tags=["analytics"])
 app.include_router(appointments.router, tags=["appointments"])
 app.include_router(conversations.router, tags=["conversations"])
+app.include_router(profile.router, tags=["profile"])
 
 # Optional feature routers are loaded defensively so missing third-party
 # integrations do not block startup of core dashboard APIs.

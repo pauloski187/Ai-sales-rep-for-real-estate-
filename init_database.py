@@ -17,6 +17,7 @@ if __name__ == "__main__":
         print("  - leads")
         print("  - conversations")
         print("  - conversation_messages")
+        print("  - agent_profiles")
         print("  - appointments")
     except Exception as e:
         print(f"❌ Database initialization failed: {e}")

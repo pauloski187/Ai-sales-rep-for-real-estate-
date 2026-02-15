@@ -4,6 +4,27 @@ from datetime import datetime
 from enum import Enum as PyEnum
 from backend.database.connection import Base
 
+def _default_ai_settings() -> dict:
+    # Callable default avoids shared mutable defaults across rows.
+    return {
+        "response_style": "friendly",
+        "include_photo": True,
+        "include_social": True,
+        "include_license": True,
+        "response_timing": "immediate",
+        "language": "en",
+    }
+
+def _default_notification_settings() -> dict:
+    return {
+        "hot_leads": True,
+        "appointments": True,
+        "all_inquiries": False,
+        "ai_failures": True,
+        "daily_summary": True,
+        "daily_summary_time": "18:00",
+    }
+
 class LeadStatus(str, PyEnum):
     """Lead status categories."""
     HOT = "hot"
@@ -226,3 +247,39 @@ class AIAction(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     lead = relationship("Lead", back_populates="ai_actions")
+
+
+class AgentProfile(Base):
+    __tablename__ = "agent_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, unique=True, nullable=True)
+
+    # Personal Info
+    full_name = Column(String(255), default="")
+    title = Column(String(255), default="Real Estate Agent")
+    license_number = Column(String(100), nullable=True)
+    agency_name = Column(String(255), nullable=True)
+    photo_url = Column(Text, nullable=True)
+
+    # Contact
+    email = Column(String(255), nullable=True)
+    phone = Column(String(50), nullable=True)
+    office_phone = Column(String(50), nullable=True)
+    whatsapp = Column(String(50), nullable=True)
+
+    # Social
+    linkedin_url = Column(Text, nullable=True)
+    instagram_url = Column(Text, nullable=True)
+    twitter_url = Column(Text, nullable=True)
+    facebook_url = Column(Text, nullable=True)
+
+    # Bio
+    bio = Column(Text, nullable=True)
+
+    # Settings (JSON)
+    ai_settings = Column(JSON, default=_default_ai_settings)
+    notification_settings = Column(JSON, default=_default_notification_settings)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
