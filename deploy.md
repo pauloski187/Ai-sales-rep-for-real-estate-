@@ -54,7 +54,9 @@ Email monitor (IMAP read + Gmail API send):
 
 Gmail API send (OAuth files):
 - `GMAIL_CREDENTIALS_FILE=/etc/secrets/credentials.json`
-- `GMAIL_TOKEN_FILE=/etc/secrets/token.json`
+- `GMAIL_TOKEN_FILE=/tmp/token.json` (recommended: writable for refresh)
+
+Render start command should copy the token secret file to `/tmp/token.json` before starting the app (if you store it as a secret file).
 
 Optional (can leave unset):
 - `GMAIL_IMAP_HOST=imap.gmail.com`

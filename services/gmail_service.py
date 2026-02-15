@@ -25,6 +25,7 @@ of raising unhandled exceptions.
 from __future__ import annotations
 
 import os
+import sys
 import time
 import json
 import logging
@@ -112,14 +113,29 @@ def authenticate_gmail() -> Optional[Any]:
                     f.write(creds.to_json())
                 LOGGER.info("Refreshed expired Gmail token")
             except Exception:
-                LOGGER.exception("Failed to refresh token; will run OAuth flow")
+                # On servers, don't hard-fail the whole process; we'll fall back
+                # to the non-interactive behavior below.
+                LOGGER.exception("Failed to refresh token; token may require re-auth")
                 creds = None
 
-        # If no valid credentials, run flow
+        # If no valid credentials, run flow (LOCAL ONLY)
         if not creds or not creds.valid:
             if not os.path.exists(credentials_path):
                 LOGGER.error("Credentials file not found: %s", credentials_path)
                 return None
+
+            # Render/servers can't open a browser for OAuth. Only allow this flow
+            # on a developer machine unless explicitly enabled.
+            environment = (getattr(settings, "environment", "") or os.getenv("ENVIRONMENT", "")).strip().lower()
+            allow_local_oauth = os.getenv("GMAIL_ALLOW_LOCAL_OAUTH", "").strip().lower() in ["1", "true", "yes"]
+            is_interactive = bool(getattr(sys.stdin, "isatty", lambda: False)())
+            if environment in ["production", "prod"] or not is_interactive:
+                if not allow_local_oauth:
+                    LOGGER.error(
+                        "Gmail OAuth flow required but disabled in this environment. "
+                        "Provide a valid token.json/refresh_token or set GMAIL_ALLOW_LOCAL_OAUTH=true locally."
+                    )
+                    return None
 
             LOGGER.info("Starting Gmail OAuth flow using %s", credentials_path)
             flow = InstalledAppFlow.from_client_secrets_file(credentials_path, scopes)
@@ -130,7 +146,7 @@ def authenticate_gmail() -> Optional[Any]:
                     f.write(creds.to_json())
                 LOGGER.info("Saved Gmail token to %s", token_path)
             except Exception:
-                LOGGER.exception("Failed to save token to %s", token_path)
+                LOGGER.warning("Failed to save token to %s (continuing without persisting)", token_path, exc_info=True)
 
         service = build("gmail", "v1", credentials=creds)
         LOGGER.info("Authenticated Gmail service ready")
