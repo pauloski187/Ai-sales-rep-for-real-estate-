@@ -43,10 +43,12 @@ from backend.agents.tools import property_search_tool, booking_tool
 from backend.database.connection import get_db
 from backend.database.connection import SessionLocal
 from backend.database import crud
+from backend.database.models import SourceChannelEnum, FollowUpStage
 from backend.services.lead_service import LeadExtractor
 from typing import Dict, List
 import json
 import logging
+from datetime import datetime
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -183,6 +185,46 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
     settings = get_settings()
     
     try:
+        # Ensure chat interactions always attach to a lead so the unified
+        # conversation view can show every website message.
+        lead_id: int
+        try:
+            lead = None
+            db_conv = crud.get_conversation_by_session(db, request.session_id)
+            if db_conv and db_conv.lead_id:
+                lead = crud.get_lead(db, db_conv.lead_id)
+
+            if lead is None:
+                lead = crud.get_lead_by_source_identifier(
+                    db,
+                    source_channel=SourceChannelEnum.WEBSITE,
+                    source_identifier=request.session_id,
+                )
+
+            if lead is None:
+                lead = crud.create_lead(
+                    db,
+                    source_channel=SourceChannelEnum.WEBSITE,
+                    source_identifier=request.session_id,
+                    notes="Chat session started (website)",
+                    current_stage=FollowUpStage.NEW_INQUIRY.value,
+                    stage_changed_at=datetime.utcnow(),
+                    last_contact_at=datetime.utcnow(),
+                )
+
+            lead_id = int(lead.id)
+
+            # Keep the legacy session conversation table in sync.
+            if db_conv is None:
+                crud.create_conversation(db, session_id=request.session_id, lead_id=lead_id)
+            elif db_conv.lead_id is None:
+                db_conv.lead_id = lead_id
+                db.commit()
+        except Exception as link_err:
+            # Don't break chat if lead linkage fails; unified conversations may miss this session.
+            logger.warning("Lead linkage failed for session %s: %s", request.session_id, link_err)
+            lead_id = 0
+
         if not settings.groq_api_key or "your_groq" in settings.groq_api_key:
             # Do not fail the entire endpoint in dev — log a warning and continue
             logger.warning("GROQ_API_KEY is not set; LLM/Groq calls will be disabled in this session.")
@@ -317,6 +359,34 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
         # Fallback simple response when LangChain/agent is unavailable
         if ai_response is None:
             ai_response = f"Thanks — I recorded: {request.message}"
+
+        # Persist unified conversation messages (inbound + outbound).
+        if lead_id:
+            try:
+                crud.create_conversation_message(
+                    db,
+                    lead_id=lead_id,
+                    type="chat",
+                    channel="website",
+                    direction="inbound",
+                    sender="lead",
+                    subject=None,
+                    content=request.message,
+                    metadata={"session_id": request.session_id},
+                )
+                crud.create_conversation_message(
+                    db,
+                    lead_id=lead_id,
+                    type="chat",
+                    channel="website",
+                    direction="outbound",
+                    sender="ai",
+                    subject=None,
+                    content=ai_response,
+                    metadata={"session_id": request.session_id},
+                )
+            except Exception as conv_err:
+                logger.warning("Failed saving unified chat messages for lead_id=%s: %s", lead_id, conv_err)
 
         # 8. Success: Save exchange to memory
         memory.chat_memory.add_user_message(request.message)

@@ -453,6 +453,21 @@ def _process_parsed_email(
             lead_data["is_real_estate_related"] = True if lead_data.get("is_real_estate_related") else False
             lead = crud.create_lead(db, **lead_data)
             lead_id = lead.id
+            # Save inbound email into unified conversation log.
+            try:
+                crud.create_conversation_message(
+                    db,
+                    lead_id=lead_id,
+                    type="email_inbound",
+                    channel="gmail",
+                    direction="inbound",
+                    sender="lead",
+                    subject=subject or None,
+                    content=body or "",
+                    metadata={"msg_ref": msg_ref},
+                )
+            except Exception:
+                LOGGER.exception("Failed to save inbound email conversation for lead_id=%s msg_ref=%s", lead_id, msg_ref)
         except Exception as e:
             LOGGER.error("Failed to save lead to DB: %s", e)
         finally:
@@ -626,6 +641,26 @@ def _process_parsed_email(
                 status="completed",
                 completed_time=datetime.utcnow(),
             )
+
+        # Save outbound reply (or intended reply in dry-run) into unified conversation log.
+        if lead_id is not None:
+            conv_db: Session = SessionLocal()
+            try:
+                crud.create_conversation_message(
+                    conv_db,
+                    lead_id=lead_id,
+                    type="email_outbound",
+                    channel="gmail",
+                    direction="outbound",
+                    sender="ai",
+                    subject=(f"Re: {subject}" if subject else None),
+                    content=reply_text,
+                    metadata={"in_reply_to": msg_ref, "dry_run": bool(dry_run)},
+                )
+            except Exception:
+                LOGGER.exception("Failed to save outbound email conversation for lead_id=%s msg_ref=%s", lead_id, msg_ref)
+            finally:
+                conv_db.close()
 
         mark_processed_cb()
         LOGGER.info("Processed %s from %s", msg_ref, sender_email)
@@ -1287,6 +1322,21 @@ def process_message(
             lead = crud.create_lead(db, **lead_data)
             lead_id = lead.id
             LOGGER.info(f"Saved lead to DB: id={lead.id}, email={lead.email}, status={lead.status}, notes={lead.classification_notes}")
+            # Save inbound email into unified conversation log.
+            try:
+                crud.create_conversation_message(
+                    db,
+                    lead_id=lead_id,
+                    type="email_inbound",
+                    channel="gmail",
+                    direction="inbound",
+                    sender="lead",
+                    subject=subject or None,
+                    content=body or "",
+                    metadata={"gmail_message_id": msg_id},
+                )
+            except Exception:
+                LOGGER.exception("Failed to save inbound Gmail conversation for lead_id=%s msg_id=%s", lead_id, msg_id)
         except Exception as e:
             LOGGER.error(f"Failed to save lead to DB: {e}")
         finally:
@@ -1474,9 +1524,12 @@ def process_message(
         else:
             # Try sending reply via Gmail API
             sent_ok = False
+            provider = "unknown"
             try:
                 _, send_email, _ = _get_gmail_fns()
                 sent_ok = send_email(sender_email, f"Re: {subject}", reply_text)
+                if sent_ok:
+                    provider = "gmail_api"
             except Exception:
                 LOGGER.exception("Gmail API send failed for message %s; will try SMTP fallback", msg_id)
 
@@ -1496,6 +1549,7 @@ def process_message(
                     )
                     if smtp_result.get("status") == "OK":
                         sent_ok = True
+                        provider = "smtp"
 
             if not sent_ok:
                 LOGGER.error("Failed to send reply for message %s to %s", msg_id, sender_email)
@@ -1514,6 +1568,30 @@ def process_message(
                 status="completed",
                 completed_time=datetime.utcnow(),
             )
+
+        # Save outbound reply (or intended reply in dry-run) into unified conversation log.
+        if lead_id is not None:
+            conv_db: Session = SessionLocal()
+            try:
+                crud.create_conversation_message(
+                    conv_db,
+                    lead_id=lead_id,
+                    type="email_outbound",
+                    channel="gmail",
+                    direction="outbound",
+                    sender="ai",
+                    subject=(f"Re: {subject}" if subject else None),
+                    content=reply_text,
+                    metadata={
+                        "in_reply_to_gmail_message_id": msg_id,
+                        "provider": ("dry_run" if dry_run else provider),
+                        "dry_run": bool(dry_run),
+                    },
+                )
+            except Exception:
+                LOGGER.exception("Failed to save outbound Gmail conversation for lead_id=%s msg_id=%s", lead_id, msg_id)
+            finally:
+                conv_db.close()
 
 
         # Mark message processed: add label and remove UNREAD

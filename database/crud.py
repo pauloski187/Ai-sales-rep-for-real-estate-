@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
-from backend.database.models import Lead, Conversation, Appointment
+from sqlalchemy import and_, func
+from backend.database.models import Lead, Conversation, ConversationMessage, Appointment
 from datetime import datetime
 from typing import Optional, List
 import json
@@ -98,6 +99,102 @@ def update_conversation_messages(db: Session, session_id: str, messages: list) -
         db.rollback()
         logger.error(f"Error updating conversation {session_id}: {e}")
         raise
+
+# --- Unified ConversationMessage CRUD ---
+
+def create_conversation_message(
+    db: Session,
+    *,
+    lead_id: int,
+    type: str,
+    channel: str,
+    direction: str,
+    sender: str,
+    content: str,
+    subject: Optional[str] = None,
+    metadata: Optional[dict] = None,
+) -> ConversationMessage:
+    """Create a single unified conversation message row."""
+    try:
+        conv = ConversationMessage(
+            lead_id=lead_id,
+            type=type,
+            channel=channel,
+            direction=direction,
+            sender=sender,
+            subject=subject,
+            content=content,
+            metadata_json=metadata,
+        )
+        db.add(conv)
+        db.commit()
+        db.refresh(conv)
+        return conv
+    except Exception as e:
+        db.rollback()
+        logger.error("Error creating conversation message for lead_id=%s: %s", lead_id, e)
+        raise
+
+
+def get_conversation_messages_by_lead(db: Session, lead_id: int) -> List[ConversationMessage]:
+    """Chronological thread for a lead."""
+    return (
+        db.query(ConversationMessage)
+        .filter(ConversationMessage.lead_id == lead_id)
+        .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc())
+        .all()
+    )
+
+
+def get_latest_conversation_messages_per_lead(db: Session, limit: int = 100) -> List[ConversationMessage]:
+    """Get the latest message row per lead (for a list view)."""
+    subq = (
+        db.query(
+            ConversationMessage.lead_id.label("lead_id"),
+            func.max(ConversationMessage.created_at).label("max_created_at"),
+        )
+        .group_by(ConversationMessage.lead_id)
+        .subquery()
+    )
+
+    # Join on timestamp; if multiple rows share the same timestamp, tie-break by id in Python.
+    rows = (
+        db.query(ConversationMessage)
+        .join(
+            subq,
+            and_(
+                ConversationMessage.lead_id == subq.c.lead_id,
+                ConversationMessage.created_at == subq.c.max_created_at,
+            ),
+        )
+        .order_by(ConversationMessage.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    # If multiple rows share the same timestamp for a lead, pick the highest id.
+    best_by_lead: dict[int, ConversationMessage] = {}
+    for r in rows:
+        existing = best_by_lead.get(int(r.lead_id))
+        if existing is None or (r.created_at, r.id) > (existing.created_at, existing.id):
+            best_by_lead[int(r.lead_id)] = r
+
+    deduped = list(best_by_lead.values())
+    deduped.sort(key=lambda r: (r.created_at, r.id), reverse=True)
+    return deduped
+
+
+def get_lead_by_source_identifier(
+    db: Session,
+    *,
+    source_channel: str,
+    source_identifier: str,
+) -> Optional[Lead]:
+    """Lookup helper for chat sessions (source_identifier is often session_id)."""
+    return (
+        db.query(Lead)
+        .filter(Lead.source_channel == source_channel, Lead.source_identifier == source_identifier)
+        .first()
+    )
 
 # --- Appointment CRUD ---
 

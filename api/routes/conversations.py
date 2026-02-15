@@ -1,26 +1,164 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
+
 from backend.database.connection import get_db
 from backend.database import crud, models
-from typing import List, Dict, Optional
-from pydantic import BaseModel
-from datetime import datetime
-import json
-import logging
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class ConversationResponse(BaseModel):
+# -------------------------
+# Unified, per-lead threads
+# -------------------------
+
+class LeadInfo(BaseModel):
+    id: int
+    name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    temperature: Optional[str] = None
+    budget_min: Optional[int] = None
+    budget_max: Optional[int] = None
+    bedrooms: Optional[int] = None
+    timeline: Optional[str] = None
+    status: Optional[str] = None
+
+
+class ConversationListItem(BaseModel):
+    lead_id: int
+    lead_name: Optional[str] = None
+    lead_email: Optional[str] = None
+    lead_phone: Optional[str] = None
+    lead_temperature: Optional[str] = None
+    last_message: str
+    last_message_time: str
+    last_channel: str
+    last_type: str
+
+
+class ConversationMessageItem(BaseModel):
+    id: int
+    lead_id: int
+    type: str
+    channel: str
+    direction: str
+    sender: str
+    subject: Optional[str] = None
+    content: str
+    metadata: Optional[Dict[str, Any]] = None
+    timestamp: str
+
+
+class ConversationThreadResponse(BaseModel):
+    lead: LeadInfo
+    messages: List[ConversationMessageItem]
+
+
+@router.get("/conversations", response_model=List[ConversationListItem])
+def get_conversations_list(
+    limit: int = Query(100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """List latest message per lead (unified across email + chat)."""
+    try:
+        latest = crud.get_latest_conversation_messages_per_lead(db, limit=limit)
+        result: List[ConversationListItem] = []
+
+        for conv in latest:
+            lead = crud.get_lead(db, conv.lead_id) if conv.lead_id else None
+            if not lead:
+                # If the lead was deleted but messages remain (shouldn't happen with cascade),
+                # skip to keep the list stable.
+                continue
+
+            content = conv.content or ""
+            last_message = (content[:100] + "...") if len(content) > 100 else content
+
+            result.append(
+                ConversationListItem(
+                    lead_id=lead.id,
+                    lead_name=getattr(lead, "name", None),
+                    lead_email=getattr(lead, "email", None),
+                    lead_phone=getattr(lead, "phone", None),
+                    lead_temperature=str(getattr(lead, "temperature", "")) if getattr(lead, "temperature", None) is not None else None,
+                    last_message=last_message,
+                    last_message_time=conv.created_at.isoformat(),
+                    last_channel=conv.channel,
+                    last_type=conv.type,
+                )
+            )
+
+        return result
+    except Exception as e:
+        logger.error("Error listing unified conversations: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Error listing conversations")
+
+
+@router.get("/conversations/{lead_id}", response_model=ConversationThreadResponse)
+def get_conversation_thread(lead_id: int, db: Session = Depends(get_db)):
+    """Full unified conversation thread for a lead, ordered chronologically."""
+    lead = crud.get_lead(db, lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    try:
+        rows = crud.get_conversation_messages_by_lead(db, lead_id)
+        messages: List[ConversationMessageItem] = []
+        for conv in rows:
+            messages.append(
+                ConversationMessageItem(
+                    id=conv.id,
+                    lead_id=conv.lead_id,
+                    type=conv.type,
+                    channel=conv.channel,
+                    direction=conv.direction,
+                    sender=conv.sender,
+                    subject=conv.subject,
+                    content=conv.content,
+                    metadata=getattr(conv, "metadata_json", None),
+                    timestamp=conv.created_at.isoformat(),
+                )
+            )
+
+        lead_info = LeadInfo(
+            id=lead.id,
+            name=getattr(lead, "name", None),
+            email=getattr(lead, "email", None),
+            phone=getattr(lead, "phone", None),
+            temperature=str(getattr(lead, "temperature", "")) if getattr(lead, "temperature", None) is not None else None,
+            budget_min=getattr(lead, "budget_min", None),
+            budget_max=getattr(lead, "budget_max", None),
+            bedrooms=getattr(lead, "bedrooms", None),
+            timeline=getattr(lead, "timeline", None),
+            status=str(getattr(lead, "status", "")) if getattr(lead, "status", None) is not None else None,
+        )
+        return ConversationThreadResponse(lead=lead_info, messages=messages)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error retrieving unified conversation for lead_id=%s: %s", lead_id, e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Error retrieving conversation")
+
+
+# -------------------------------------
+# Legacy chat session conversation APIs
+# -------------------------------------
+
+class ChatSessionConversationResponse(BaseModel):
     id: int
     session_id: str
-    lead_id: Optional[int]
+    lead_id: Optional[int] = None
     messages: str  # JSON string
     created_at: datetime
     updated_at: datetime
-
-    # Include lead info
     lead_name: Optional[str] = None
     lead_email: Optional[str] = None
 
@@ -28,45 +166,52 @@ class ConversationResponse(BaseModel):
         from_attributes = True
 
 
-@router.get("/conversations", response_model=List[ConversationResponse])
-def list_conversations(skip: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000), db: Session = Depends(get_db)):
-    """List conversations with pagination and lead details."""
+@router.get("/chat-sessions", response_model=List[ChatSessionConversationResponse])
+def list_chat_sessions(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    """Legacy: list session-based chat conversations (JSON transcript)."""
     try:
-        convs = db.query(models.Conversation).order_by(models.Conversation.updated_at.desc()).offset(skip).limit(limit).all()
-        results = []
+        convs = (
+            db.query(models.Conversation)
+            .order_by(models.Conversation.updated_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+        results: List[ChatSessionConversationResponse] = []
         for c in convs:
-            lead = None
-            if c.lead_id:
-                lead = db.query(models.Lead).filter(models.Lead.id == c.lead_id).first()
-            results.append(ConversationResponse(
-                id=c.id,
-                session_id=c.session_id,
-                lead_id=c.lead_id,
-                messages=c.messages or "[]",
-                created_at=c.created_at,
-                updated_at=c.updated_at,
-                lead_name=getattr(lead, "name", None) if lead else None,
-                lead_email=getattr(lead, "email", None) if lead else None,
-            ))
+            lead = crud.get_lead(db, c.lead_id) if c.lead_id else None
+            results.append(
+                ChatSessionConversationResponse(
+                    id=c.id,
+                    session_id=c.session_id,
+                    lead_id=c.lead_id,
+                    messages=c.messages or "[]",
+                    created_at=c.created_at,
+                    updated_at=c.updated_at,
+                    lead_name=getattr(lead, "name", None) if lead else None,
+                    lead_email=getattr(lead, "email", None) if lead else None,
+                )
+            )
         return results
     except Exception as e:
-        logger.error(f"Error listing conversations: {e}")
-        raise HTTPException(status_code=500, detail="Error listing conversations")
+        logger.error("Error listing chat sessions: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Error listing chat sessions")
 
 
-@router.get("/conversations/{session_id}", response_model=ConversationResponse)
-def get_conversation(session_id: str, db: Session = Depends(get_db)):
-    """Retrieve a single conversation by session_id including full message history and lead details."""
+@router.get("/chat-sessions/{session_id}", response_model=ChatSessionConversationResponse)
+def get_chat_session(session_id: str, db: Session = Depends(get_db)):
+    """Legacy: retrieve a session-based chat conversation (JSON transcript)."""
     try:
         conv = crud.get_conversation_by_session(db, session_id)
         if not conv:
-            raise HTTPException(status_code=404, detail="Conversation not found")
+            raise HTTPException(status_code=404, detail="Chat session not found")
 
-        lead = None
-        if conv.lead_id:
-            lead = db.query(models.Lead).filter(models.Lead.id == conv.lead_id).first()
-
-        return ConversationResponse(
+        lead = crud.get_lead(db, conv.lead_id) if conv.lead_id else None
+        return ChatSessionConversationResponse(
             id=conv.id,
             session_id=conv.session_id,
             lead_id=conv.lead_id,
@@ -79,5 +224,6 @@ def get_conversation(session_id: str, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error retrieving conversation {session_id}: {e}")
-        raise HTTPException(status_code=500, detail="Error retrieving conversation")
+        logger.error("Error retrieving chat session %s: %s", session_id, e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Error retrieving chat session")
+

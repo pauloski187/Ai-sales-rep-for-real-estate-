@@ -16,6 +16,7 @@ if __name__ == "__main__":
         print("\nCreated tables:")
         print("  - leads")
         print("  - conversations")
+        print("  - conversation_messages")
         print("  - appointments")
     except Exception as e:
         print(f"❌ Database initialization failed: {e}")

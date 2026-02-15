@@ -105,6 +105,12 @@ class Lead(Base):
 
     # Relationships
     conversations = relationship("Conversation", back_populates="lead", cascade="all, delete-orphan")
+    # Unified, per-message audit trail across email + chat.
+    conversation_messages = relationship(
+        "ConversationMessage",
+        back_populates="lead",
+        cascade="all, delete-orphan",
+    )
     appointments = relationship("Appointment", back_populates="lead", cascade="all, delete-orphan")
     follow_ups = relationship("FollowUp", back_populates="lead", cascade="all, delete-orphan")
     ai_actions = relationship("AIAction", back_populates="lead", cascade="all, delete-orphan")
@@ -127,6 +133,37 @@ class Conversation(Base):
     
     # Relationship
     lead = relationship("Lead", back_populates="conversations")
+
+class ConversationMessage(Base):
+    """
+    Unified per-message conversation log for all lead communications.
+
+    NOTE: We keep the existing `conversations` table (session_id + JSON messages)
+    for backwards compatibility with older chat/session flows. This new table
+    stores each inbound/outbound message as its own row.
+    """
+    __tablename__ = "conversation_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    lead_id = Column(Integer, ForeignKey("leads.id"), nullable=False, index=True)
+
+    # Message details
+    type = Column(String(50), nullable=False)  # email_inbound, email_outbound, chat
+    channel = Column(String(50), nullable=False)  # gmail, website, sms
+    direction = Column(String(20), nullable=False)  # inbound, outbound
+    sender = Column(String(20), nullable=False)  # lead, ai, agent
+
+    # Content
+    subject = Column(Text, nullable=True)
+    content = Column(Text, nullable=False)
+
+    # Metadata (session_id, email_id, etc.)
+    # Can't name the attribute `metadata` because SQLAlchemy reserves it.
+    metadata_json = Column("metadata", JSON, nullable=True)
+
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    lead = relationship("Lead", back_populates="conversation_messages")
 
 class Appointment(Base):
     """
