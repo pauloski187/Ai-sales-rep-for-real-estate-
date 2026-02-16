@@ -60,6 +60,24 @@ router = APIRouter()
 # Initialize Lead Extractor (reusable across requests)
 lead_extractor = LeadExtractor()
 
+def _fallback_chat_reply(user_message: str) -> str:
+    # Keep this short and professional; used when LLM/agent is unavailable or times out.
+    msg = (user_message or "").strip()
+    if msg:
+        return (
+            "Thanks for reaching out. I can help with listings and scheduling viewings.\n\n"
+            "To help quickly, please share:\n"
+            "- Location/neighborhood\n"
+            "- Budget range\n"
+            "- Bedrooms/bathrooms\n"
+            "- Any must-have features\n\n"
+            "If you want to book a viewing, tell me the property address plus your name, email, preferred date, and time."
+        )
+    return (
+        "How can I help today? Share your preferred location, budget, and number of bedrooms, "
+        "and I’ll suggest options and help schedule a viewing."
+    )
+
 
 def _extract_and_persist_lead(session_id: str, messages_for_extraction: List[Dict]):
     """
@@ -351,10 +369,7 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
                 
                 # Extract the text response from the result
                 if result is None:
-                    ai_response = (
-                        "I'm taking a bit longer than expected to respond. "
-                        "Could you resend that, or share your budget, bedrooms, and preferred area?"
-                    )
+                    ai_response = _fallback_chat_reply(request.message)
                 elif isinstance(result, dict) and "output" in result:
                     ai_response = result["output"]
                 elif isinstance(result, dict) and "messages" in result:
@@ -373,7 +388,7 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
 
         # Fallback simple response when LangChain/agent is unavailable
         if ai_response is None:
-            ai_response = f"Thanks — I recorded: {request.message}"
+            ai_response = _fallback_chat_reply(request.message)
 
         # Persist unified conversation messages (inbound + outbound).
         if lead_id:
