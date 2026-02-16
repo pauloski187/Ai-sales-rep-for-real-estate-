@@ -66,6 +66,16 @@ async def startup_event():
 
     # Show whether critical env vars are present (do not print secrets).
     logger.info("GMAIL_READ_MODE=%s", os.getenv("GMAIL_READ_MODE"))
+    logger.info("GMAIL_ADDRESS env present: %s", bool((os.getenv("GMAIL_ADDRESS") or "").strip()))
+    logger.info("GMAIL_APP_PASSWORD env present: %s", bool((os.getenv("GMAIL_APP_PASSWORD") or "").strip()))
+    try:
+        from backend.config import get_settings
+
+        settings = get_settings()
+        logger.info("GMAIL_ADDRESS settings present: %s", bool((getattr(settings, "GMAIL_ADDRESS", "") or "").strip()))
+        logger.info("GMAIL_APP_PASSWORD settings present: %s", bool((getattr(settings, "GMAIL_APP_PASSWORD", "") or "").strip()))
+    except Exception as e:
+        logger.warning("Could not load settings for Gmail diagnostics: %s", e)
     logger.info("RESEND_API_KEY present: %s", bool((os.getenv("RESEND_API_KEY") or "").strip()))
     logger.info("RESEND_FROM_EMAIL present: %s", bool((os.getenv("RESEND_FROM_EMAIL") or "").strip()))
 
