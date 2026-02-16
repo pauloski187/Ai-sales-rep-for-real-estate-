@@ -11,8 +11,9 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 # Create engine using settings.database_url
-# echo=True allows us to see the SQL being executed in the logs
-engine = create_engine(settings.database_url, echo=True)
+# SQL echo is useful for local debugging but noisy/risky in production logs.
+sql_echo = str(__import__("os").environ.get("SQL_ECHO", "false")).strip().lower() in {"1", "true", "yes"}
+engine = create_engine(settings.database_url, echo=sql_echo)
 
 # Create SessionLocal for creating database sessions
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

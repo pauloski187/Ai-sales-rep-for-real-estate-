@@ -19,11 +19,36 @@ app = FastAPI(
 _email_monitor_started = False
 _email_monitor_lock = threading.Lock()
 
-# Development CORS policy: allow frontend apps from any origin.
-# Restrict this in production to a known list of domains.
+def _is_true(value: str) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes"}
+
+
+def _resolve_cors_origins() -> list[str]:
+    """
+    Resolve CORS origins from env:
+    - FRONTEND_ORIGINS: comma-separated origins
+    - ENVIRONMENT/environment: defaults to development
+    """
+    raw = (os.getenv("FRONTEND_ORIGINS") or "").strip()
+    if raw:
+        origins = [o.strip() for o in raw.split(",") if o.strip()]
+        if origins:
+            return origins
+
+    env = (os.getenv("ENVIRONMENT") or os.getenv("environment") or "development").strip().lower()
+    if env in {"development", "dev", "local"}:
+        return ["*"]
+
+    # Conservative production default.
+    return ["https://realtyflow-ai-flow.lovable.app"]
+
+
+cors_origins = _resolve_cors_origins()
+
+# CORS policy
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     # Wildcard origins + credentials breaks browser CORS. We don't use cookies here.
     allow_credentials=False,
     allow_methods=["*"],
@@ -38,6 +63,13 @@ async def create_tables_event() -> None:
     Temporary safety net: create tables on startup so newly-added models
     (like AgentProfile) don't require a manual migration step to start.
     """
+    env = (os.getenv("ENVIRONMENT") or os.getenv("environment") or "development").strip().lower()
+    default_auto_create = "true" if env in {"development", "dev", "local"} else "false"
+    auto_create_tables = _is_true(os.getenv("AUTO_CREATE_TABLES", default_auto_create))
+    if not auto_create_tables:
+        logger.info("DB auto-create tables skipped (AUTO_CREATE_TABLES=false).")
+        return
+
     try:
         from backend.database.connection import engine
         from backend.database.connection import Base

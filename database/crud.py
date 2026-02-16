@@ -1,7 +1,7 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, func
-from backend.database.models import Lead, Conversation, ConversationMessage, Appointment, AgentProfile
-from datetime import datetime
+from backend.database.models import Lead, Conversation, ConversationMessage, Appointment, AgentProfile, FollowUp, FollowUpStatus
+from datetime import datetime, timedelta
 from typing import Optional, List
 import json
 import logging
@@ -296,3 +296,174 @@ def update_notification_settings(db: Session, settings: dict) -> AgentProfile:
         db.rollback()
         logger.error("Error updating notification settings: %s", e)
         raise
+
+
+# --- Follow-up Management CRUD ---
+
+def get_follow_ups(
+    db: Session,
+    status: str = "pending",
+    overdue_only: bool = False,
+    due_today_only: bool = False,
+    limit: int = 100,
+) -> List[FollowUp]:
+    """Get follow-ups with filtering."""
+    query = db.query(FollowUp).join(Lead)
+
+    if status != "all":
+        query = query.filter(FollowUp.status == status)
+
+    now = datetime.utcnow()
+    if overdue_only:
+        query = query.filter(FollowUp.scheduled_at < now)
+
+    if due_today_only:
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_end = today_start + timedelta(days=1)
+        query = query.filter(
+            and_(
+                FollowUp.scheduled_at >= today_start,
+                FollowUp.scheduled_at < today_end,
+            )
+        )
+
+    query = query.order_by(FollowUp.scheduled_at.asc())
+    return query.limit(limit).all()
+
+
+def get_follow_up_stats(db: Session) -> dict:
+    """Get follow-up statistics for dashboard."""
+    now = datetime.utcnow()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_end = today_start + timedelta(days=1)
+    week_end = today_start + timedelta(days=7)
+
+    overdue_count = (
+        db.query(FollowUp)
+        .filter(FollowUp.status == FollowUpStatus.PENDING.value, FollowUp.scheduled_at < now)
+        .count()
+    )
+    due_today_count = (
+        db.query(FollowUp)
+        .filter(
+            FollowUp.status == FollowUpStatus.PENDING.value,
+            FollowUp.scheduled_at >= today_start,
+            FollowUp.scheduled_at < today_end,
+        )
+        .count()
+    )
+    upcoming_count = (
+        db.query(FollowUp)
+        .filter(
+            FollowUp.status == FollowUpStatus.PENDING.value,
+            FollowUp.scheduled_at >= today_end,
+            FollowUp.scheduled_at < week_end,
+        )
+        .count()
+    )
+    total_pending = (
+        db.query(FollowUp).filter(FollowUp.status == FollowUpStatus.PENDING.value).count()
+    )
+
+    return {
+        "overdue": overdue_count,
+        "due_today": due_today_count,
+        "upcoming": upcoming_count,
+        "total_pending": total_pending,
+    }
+
+
+def get_follow_up_by_id(db: Session, follow_up_id: int) -> Optional[FollowUp]:
+    """Get single follow-up with lead relation available."""
+    return db.query(FollowUp).filter(FollowUp.id == follow_up_id).first()
+
+
+def mark_follow_up_complete(db: Session, follow_up_id: int) -> Optional[FollowUp]:
+    """
+    Mark follow-up as complete.
+
+    We map "complete" to existing `sent` status to stay compatible with the
+    current FollowUpStatus enum in this project.
+    """
+    follow_up = get_follow_up_by_id(db, follow_up_id)
+    if not follow_up:
+        return None
+
+    follow_up.status = FollowUpStatus.SENT.value
+    follow_up.sent_at = datetime.utcnow()
+    db.commit()
+    db.refresh(follow_up)
+    return follow_up
+
+
+def snooze_follow_up(db: Session, follow_up_id: int, days: int) -> Optional[FollowUp]:
+    """Snooze follow-up by X days."""
+    follow_up = get_follow_up_by_id(db, follow_up_id)
+    if not follow_up:
+        return None
+
+    follow_up.scheduled_at = follow_up.scheduled_at + timedelta(days=days)
+    db.commit()
+    db.refresh(follow_up)
+    return follow_up
+
+
+def _fmt_currency(value: Optional[int], symbol: str = "₦") -> str:
+    if value is None:
+        return "N/A"
+    try:
+        return f"{symbol}{int(value):,.0f}"
+    except Exception:
+        return str(value)
+
+
+def generate_follow_up_message(follow_up: FollowUp, lead: Lead, profile=None) -> str:
+    """Generate personalized follow-up message."""
+    first_name = (lead.name or "there").split()[0]
+    area = lead.preferred_neighborhoods or "your preferred area"
+    budget_line = f"{_fmt_currency(getattr(lead, 'budget_min', None))} - {_fmt_currency(getattr(lead, 'budget_max', None))}"
+    bedrooms = getattr(lead, "bedrooms", None) or "N/A"
+    timeline = getattr(lead, "timeline", None) or "flexible"
+
+    templates = {
+        "no_response": f"""Hi {first_name},
+
+I wanted to follow up on your recent inquiry about properties in {area}.
+
+I have options that can match your requirements:
+- Budget: {budget_line}
+- Bedrooms: {bedrooms}
+- Timeline: {timeline}
+
+Would you like to schedule a viewing this week?""",
+        "viewing_reminder": f"""Hi {first_name},
+
+This is a friendly reminder about your property viewing scheduled soon.
+
+If you need to reschedule, just let me know.""",
+        "post_viewing": f"""Hi {first_name},
+
+Thank you for taking the time to view properties.
+
+Did any of the options stand out to you? I can help with next steps and any questions.""",
+        "price_drop": f"""Hi {first_name},
+
+Great news. One of the properties you were interested in has had a price reduction.
+
+Would you like to schedule a viewing or get more details?""",
+        "decision_pending": f"""Hi {first_name},
+
+Just checking in after your recent property discussions.
+
+If you'd like, I can help compare options and recommend the best fit.""",
+        "objection_handling": f"""Hi {first_name},
+
+I understand pricing can be a concern. I can share comparable options and discuss alternatives that fit your budget.""",
+    }
+
+    key = str(getattr(follow_up, "follow_up_type", "") or "").lower()
+    if key in templates:
+        return templates[key]
+    if key == "post_viewing":
+        return templates["post_viewing"]
+    return templates["no_response"]

@@ -1,15 +1,22 @@
+from __future__ import annotations
+
+import logging
+import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+import resend
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.database.connection import get_db
-from backend.database import models
+from backend.database import crud, models
 from backend.services.follow_up_service import FollowUpService
+from backend.services.email_signature import generate_email_signature
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class FollowUpCreateRequest(BaseModel):
@@ -21,73 +28,189 @@ class FollowUpCreateRequest(BaseModel):
 class FollowUpResponse(BaseModel):
     id: int
     lead_id: int
-    stage: str
+    lead_name: Optional[str] = None
+    lead_email: Optional[str] = None
+    lead_phone: Optional[str] = None
+    lead_temperature: Optional[str] = None
     follow_up_type: str
+    stage: str
     scheduled_at: datetime
-    sent_at: Optional[datetime]
     status: str
-    message_template: str
-    metadata: Optional[Dict[str, Any]] = None
+    original_inquiry: Optional[str] = None
+    days_overdue: Optional[int] = None
+    suggested_message: Optional[str] = None
 
     class Config:
         from_attributes = True
 
 
+class SnoozeRequest(BaseModel):
+    days: int
+
+
+def _to_follow_up_response(item: models.FollowUp, now: datetime) -> FollowUpResponse:
+    lead = item.lead
+    days_overdue = None
+    if item.scheduled_at < now and item.status == models.FollowUpStatus.PENDING.value:
+        days_overdue = (now - item.scheduled_at).days
+
+    return FollowUpResponse(
+        id=item.id,
+        lead_id=item.lead_id,
+        lead_name=getattr(lead, "name", None) if lead else None,
+        lead_email=getattr(lead, "email", None) if lead else None,
+        lead_phone=getattr(lead, "phone", None) if lead else None,
+        lead_temperature=(
+            str(getattr(lead, "temperature", "")) if lead and getattr(lead, "temperature", None) is not None else None
+        ),
+        follow_up_type=item.follow_up_type,
+        stage=item.stage,
+        scheduled_at=item.scheduled_at,
+        status=item.status,
+        original_inquiry=((lead.notes or "")[:200] if lead and getattr(lead, "notes", None) else None),
+        days_overdue=days_overdue,
+        suggested_message=(crud.generate_follow_up_message(item, lead) if lead else None),
+    )
+
+
 @router.get("/follow-ups", response_model=List[FollowUpResponse])
-def list_follow_ups(db: Session = Depends(get_db)):
-    rows = db.query(models.FollowUp).order_by(models.FollowUp.scheduled_at.asc()).all()
-    out: List[FollowUpResponse] = []
-    for row in rows:
-        out.append(
-            FollowUpResponse(
-                id=row.id,
-                lead_id=row.lead_id,
-                stage=row.stage,
-                follow_up_type=row.follow_up_type,
-                scheduled_at=row.scheduled_at,
-                sent_at=row.sent_at,
-                status=row.status,
-                message_template=row.message_template,
-                metadata=row.metadata_json,
-            )
+def get_follow_ups_list(
+    status: str = "pending",
+    overdue: bool = False,
+    due_today: bool = False,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+):
+    """Get list of follow-ups with filtering."""
+    try:
+        rows = crud.get_follow_ups(
+            db,
+            status=status,
+            overdue_only=overdue,
+            due_today_only=due_today,
+            limit=limit,
         )
-    return out
+        now = datetime.utcnow()
+        return [_to_follow_up_response(item, now) for item in rows]
+    except Exception as e:
+        logger.error("Error fetching follow-ups: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to fetch follow-ups")
 
 
+@router.get("/follow-ups/stats")
+def get_stats(db: Session = Depends(get_db)):
+    """Get follow-up statistics for dashboard widget."""
+    try:
+        return crud.get_follow_up_stats(db)
+    except Exception as e:
+        logger.error("Error fetching follow-up stats: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail="Failed to fetch stats")
+
+
+@router.post("/follow-ups/{follow_up_id}/send")
+def send_follow_up_now(follow_up_id: int, db: Session = Depends(get_db)):
+    """Manually send a follow-up email immediately via Resend."""
+    follow_up = crud.get_follow_up_by_id(db, follow_up_id)
+    if not follow_up:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    lead = follow_up.lead
+    if not lead or not lead.email:
+        raise HTTPException(status_code=400, detail="Lead has no email")
+
+    profile = crud.get_agent_profile(db)
+    message = crud.generate_follow_up_message(follow_up, lead, profile)
+    signature = generate_email_signature(profile)
+    html = f"<html><body><p>{message.replace(chr(10), '<br>')}</p>{signature}</body></html>"
+
+    try:
+        api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+        if not api_key:
+            raise HTTPException(status_code=500, detail="RESEND_API_KEY is not configured")
+        resend.api_key = api_key
+
+        from_email = (profile.email or os.getenv("RESEND_FROM_EMAIL") or "onboarding@resend.dev").strip()
+        from_name = (profile.full_name or "RealtyFlow AI").strip()
+        response = resend.Emails.send(
+            {
+                "from": f"{from_name} <{from_email}>",
+                "to": [lead.email],
+                "subject": "Following up on your property inquiry",
+                "html": html,
+            }
+        )
+
+        updated = crud.mark_follow_up_complete(db, follow_up_id)
+        if not updated:
+            raise HTTPException(status_code=500, detail="Failed to update follow-up status after send")
+
+        logger.info("Sent follow-up id=%s lead_id=%s", follow_up_id, lead.id)
+        return {
+            "success": True,
+            "message": "Follow-up sent successfully",
+            "resend_id": response.get("id") if isinstance(response, dict) else None,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error sending follow-up id=%s: %s", follow_up_id, e, exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/follow-ups/{follow_up_id}/complete")
+def mark_complete(follow_up_id: int, db: Session = Depends(get_db)):
+    """Mark follow-up as completed without sending."""
+    try:
+        follow_up = crud.mark_follow_up_complete(db, follow_up_id)
+        if not follow_up:
+            raise HTTPException(status_code=404, detail="Follow-up not found")
+        logger.info("Marked follow-up %s as complete", follow_up_id)
+        return {"success": True, "message": "Follow-up marked as complete"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error marking follow-up complete: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/follow-ups/{follow_up_id}/snooze")
+def snooze(follow_up_id: int, request: SnoozeRequest, db: Session = Depends(get_db)):
+    """Snooze follow-up by X days."""
+    try:
+        if request.days <= 0:
+            raise HTTPException(status_code=400, detail="days must be greater than 0")
+        follow_up = crud.snooze_follow_up(db, follow_up_id, request.days)
+        if not follow_up:
+            raise HTTPException(status_code=404, detail="Follow-up not found")
+        logger.info("Snoozed follow-up %s by %s days", follow_up_id, request.days)
+        return {
+            "success": True,
+            "message": f"Follow-up snoozed by {request.days} days",
+            "new_scheduled_at": follow_up.scheduled_at.isoformat(),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error snoozing follow-up: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Backward-compatible create/cancel endpoints retained.
 @router.post("/follow-ups", response_model=FollowUpResponse)
 def create_follow_up(payload: FollowUpCreateRequest, db: Session = Depends(get_db)):
     svc = FollowUpService(db=db)
     try:
         item = svc.create_follow_up(payload.lead_id, payload.follow_up_type, payload.days_delay)
-        return FollowUpResponse(
-            id=item.id,
-            lead_id=item.lead_id,
-            stage=item.stage,
-            follow_up_type=item.follow_up_type,
-            scheduled_at=item.scheduled_at,
-            sent_at=item.sent_at,
-            status=item.status,
-            message_template=item.message_template,
-            metadata=item.metadata_json,
-        )
+        return _to_follow_up_response(item, datetime.utcnow())
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.delete("/follow-ups/{follow_up_id}")
 def cancel_follow_up(follow_up_id: int, db: Session = Depends(get_db)):
-    item = db.query(models.FollowUp).filter(models.FollowUp.id == follow_up_id).first()
+    item = crud.get_follow_up_by_id(db, follow_up_id)
     if not item:
         raise HTTPException(status_code=404, detail="Follow-up not found")
     item.status = models.FollowUpStatus.CANCELLED.value
     db.commit()
     return {"message": f"Follow-up {follow_up_id} cancelled"}
 
-
-@router.post("/follow-ups/{follow_up_id}/send")
-def send_follow_up_now(follow_up_id: int, db: Session = Depends(get_db)):
-    svc = FollowUpService(db=db)
-    ok = svc.send_follow_up(follow_up_id)
-    if not ok:
-        raise HTTPException(status_code=400, detail="Failed to send follow-up")
-    return {"message": f"Follow-up {follow_up_id} sent"}
