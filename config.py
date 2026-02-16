@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     # reflect the user's request; consider using environment variables
     # or a secrets manager in production.
     GMAIL_ADDRESS: str = "paulolusola0@gmail.com"
+    # IMAP/SMTP app password (for `GMAIL_READ_MODE=imap` flow).
+    # This must be provided via environment/secrets in production.
+    GMAIL_APP_PASSWORD: str = Field(default="", validation_alias=AliasChoices("GMAIL_APP_PASSWORD", "gmail_app_password"))
+    # Option C (no OAuth): read via IMAP and send via SMTP app password.
+    GMAIL_IMAP_HOST: str = "imap.gmail.com"
+    GMAIL_IMAP_PORT: int = 993
+    GMAIL_SMTP_HOST: str = "smtp.gmail.com"
+    GMAIL_SMTP_PORT: int = 587
     GMAIL_SCOPES: List[str] = [
         "https://www.googleapis.com/auth/gmail.readonly",
         "https://www.googleapis.com/auth/gmail.send",
