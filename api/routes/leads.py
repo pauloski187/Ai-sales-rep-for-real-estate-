@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from backend.database.connection import get_db
 from backend.database import crud
 from backend.database import models as db_models
@@ -69,6 +70,80 @@ def _to_lead_response(lead: crud.Lead) -> LeadResponse:
     )
 
 
+def _safe_parse_float(value):
+    try:
+        return float(value) if value is not None else None
+    except Exception:
+        return None
+
+
+def _safe_parse_int(value):
+    try:
+        return int(value) if value is not None else None
+    except Exception:
+        return None
+
+
+def _fallback_fetch_leads(db: Session, status: Optional[str], skip: int, limit: int):
+    where_clause = ""
+    params = {"skip": skip, "limit": limit}
+    if status:
+        where_clause = "WHERE status = :status"
+        params["status"] = status
+
+    rows = db.execute(
+        text(
+            f"""
+            SELECT
+                id, name, email, phone, budget_min, budget_max, bedrooms, bathrooms,
+                preferred_neighborhoods, must_have_features, timeline, status,
+                temperature::text AS temperature,
+                qualification_status::text AS qualification_status,
+                current_stage::text AS current_stage,
+                stage_changed_at, last_contact_at, source_channel::text AS source_channel,
+                source_identifier, notes, created_at
+            FROM leads
+            {where_clause}
+            ORDER BY created_at DESC
+            OFFSET :skip LIMIT :limit
+            """
+        ),
+        params,
+    ).mappings().all()
+
+    out = []
+    for r in rows:
+        out.append(
+            LeadResponse(
+                id=_safe_parse_int(r.get("id")) or 0,
+                name=r.get("name"),
+                email=r.get("email"),
+                phone=r.get("phone"),
+                budget_min=_safe_parse_int(r.get("budget_min")),
+                budget_max=_safe_parse_int(r.get("budget_max")),
+                bedrooms=_safe_parse_int(r.get("bedrooms")),
+                bathrooms=_safe_parse_float(r.get("bathrooms")),
+                preferred_neighborhoods=r.get("preferred_neighborhoods"),
+                must_have_features=r.get("must_have_features"),
+                timeline=r.get("timeline"),
+                status=str(r.get("status") or ""),
+                temperature=str(r.get("temperature")) if r.get("temperature") is not None else None,
+                qualification_status=(
+                    str(r.get("qualification_status"))
+                    if r.get("qualification_status") is not None
+                    else None
+                ),
+                current_stage=str(r.get("current_stage")) if r.get("current_stage") is not None else None,
+                stage_changed_at=r.get("stage_changed_at"),
+                last_contact_at=r.get("last_contact_at"),
+                source=str(r.get("source_channel")) if r.get("source_channel") is not None else None,
+                source_identifier=r.get("source_identifier"),
+                notes=r.get("notes"),
+            )
+        )
+    return out
+
+
 class LeadUpdateRequest(BaseModel):
     """Request model for updating a lead."""
     name: Optional[str] = None
@@ -109,8 +184,12 @@ def get_all_leads(
             leads = db.query(crud.Lead).order_by(crud.Lead.created_at.desc()).offset(skip).limit(limit).all()
         return [_to_lead_response(lead) for lead in leads]
     except Exception as e:
-        logger.error(f"Error retrieving leads: {e}")
-        raise HTTPException(status_code=500, detail="Error retrieving leads")
+        logger.error(f"Error retrieving leads via ORM; using SQL fallback: {e}")
+        try:
+            return _fallback_fetch_leads(db, status=status, skip=skip, limit=limit)
+        except Exception as fallback_err:
+            logger.error(f"Error retrieving leads: {fallback_err}")
+            raise HTTPException(status_code=500, detail="Error retrieving leads")
 
 
 @router.get("/leads/{lead_id:int}", response_model=LeadResponse)
@@ -266,8 +345,18 @@ def recent_leads(db: Session = Depends(get_db), limit: int = Query(10, ge=1, le=
             results.append(lr_dict)
         return results
     except Exception as e:
-        logger.error(f"Error retrieving recent leads: {e}")
-        raise HTTPException(status_code=500, detail="Error retrieving recent leads")
+        logger.error(f"Error retrieving recent leads via ORM; using SQL fallback: {e}")
+        try:
+            rows = _fallback_fetch_leads(db, status=None, skip=0, limit=limit)
+            results = []
+            for lr in rows:
+                item = lr.dict()
+                item["conversation_preview"] = None
+                results.append(item)
+            return results
+        except Exception as fallback_err:
+            logger.error(f"Error retrieving recent leads: {fallback_err}")
+            raise HTTPException(status_code=500, detail="Error retrieving recent leads")
 
 
 @router.patch("/leads/{lead_id:int}/status")
