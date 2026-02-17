@@ -98,7 +98,6 @@ export default function Demo() {
     setTyping(false);
     setStarted(false);
     setInput('');
-    setSessionId(generateSessionId());
   };
 
   const sendToBackend = async (userMessage: string) => {
@@ -138,6 +137,7 @@ export default function Demo() {
   };
 
   useEffect(() => {
+    setSessionId(generateSessionId());
     resetDemo();
   }, [activeTab]);
 
