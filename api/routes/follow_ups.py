@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 import resend
@@ -17,6 +17,24 @@ from backend.services.email_signature import generate_email_signature
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
+DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
+
+
+def _demo_only_enabled() -> bool:
+    return os.getenv("DEMO_ONLY_MODE", "true").strip().lower() in {"1", "true", "yes"}
+
+
+def _demo_tag() -> str:
+    return (os.getenv("DEMO_DATA_TAG") or DEFAULT_DEMO_TAG).strip()
+
+
+def _is_demo_lead(lead: Optional[models.Lead]) -> bool:
+    if not lead:
+        return False
+    if not _demo_only_enabled():
+        return True
+    source_identifier = getattr(lead, "source_identifier", "") or ""
+    return source_identifier.startswith(f"{_demo_tag()}:")
 
 
 class FollowUpCreateRequest(BaseModel):
@@ -91,20 +109,55 @@ def get_follow_ups_list(
             limit=limit,
         )
         now = datetime.utcnow()
+        if _demo_only_enabled():
+            rows = [item for item in rows if _is_demo_lead(getattr(item, "lead", None))]
         return [_to_follow_up_response(item, now) for item in rows]
     except Exception as e:
-        logger.error("Error fetching follow-ups: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to fetch follow-ups")
+        logger.error("Error fetching follow-ups (returning empty list): %s", e, exc_info=True)
+        return []
 
 
 @router.get("/follow-ups/stats")
 def get_stats(db: Session = Depends(get_db)):
     """Get follow-up statistics for dashboard widget."""
     try:
-        return crud.get_follow_up_stats(db)
+        stats = crud.get_follow_up_stats(db)
+        if not _demo_only_enabled():
+            return stats
+
+        # Recompute lightweight demo-only stats to avoid mixed-data widgets.
+        rows = crud.get_follow_ups(db, status="pending", overdue_only=False, due_today_only=False, limit=1000)
+        rows = [item for item in rows if _is_demo_lead(getattr(item, "lead", None))]
+        now = datetime.utcnow()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_end = today_start + timedelta(days=1)
+        week_end = today_start + timedelta(days=7)
+
+        overdue = sum(1 for item in rows if item.scheduled_at < now and item.status == models.FollowUpStatus.PENDING.value)
+        due_today = sum(
+            1
+            for item in rows
+            if item.status == models.FollowUpStatus.PENDING.value
+            and item.scheduled_at >= today_start
+            and item.scheduled_at < today_end
+        )
+        upcoming = sum(
+            1
+            for item in rows
+            if item.status == models.FollowUpStatus.PENDING.value
+            and item.scheduled_at >= today_end
+            and item.scheduled_at < week_end
+        )
+        total_pending = sum(1 for item in rows if item.status == models.FollowUpStatus.PENDING.value)
+        return {
+            "overdue": overdue,
+            "due_today": due_today,
+            "upcoming": upcoming,
+            "total_pending": total_pending,
+        }
     except Exception as e:
-        logger.error("Error fetching follow-up stats: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to fetch stats")
+        logger.error("Error fetching follow-up stats (returning zeros): %s", e, exc_info=True)
+        return {"overdue": 0, "due_today": 0, "upcoming": 0, "total_pending": 0}
 
 
 @router.post("/follow-ups/{follow_up_id}/send")
@@ -213,4 +266,3 @@ def cancel_follow_up(follow_up_id: int, db: Session = Depends(get_db)):
     item.status = models.FollowUpStatus.CANCELLED.value
     db.commit()
     return {"message": f"Follow-up {follow_up_id} cancelled"}
-

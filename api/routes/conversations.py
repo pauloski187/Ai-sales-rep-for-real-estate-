@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -13,6 +15,24 @@ from backend.database import crud, models
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
+
+
+def _demo_only_enabled() -> bool:
+    return os.getenv("DEMO_ONLY_MODE", "true").strip().lower() in {"1", "true", "yes"}
+
+
+def _demo_tag() -> str:
+    return (os.getenv("DEMO_DATA_TAG") or DEFAULT_DEMO_TAG).strip()
+
+
+def _is_demo_lead(lead: Optional[models.Lead]) -> bool:
+    if not lead:
+        return False
+    if not _demo_only_enabled():
+        return True
+    source_identifier = getattr(lead, "source_identifier", "") or ""
+    return source_identifier.startswith(f"{_demo_tag()}:")
 
 
 # -------------------------
@@ -74,7 +94,7 @@ def get_conversations_list(
 
         for conv in latest:
             lead = crud.get_lead(db, conv.lead_id) if conv.lead_id else None
-            if not lead:
+            if not lead or not _is_demo_lead(lead):
                 # If the lead was deleted but messages remain (shouldn't happen with cascade),
                 # skip to keep the list stable.
                 continue
@@ -98,15 +118,67 @@ def get_conversations_list(
 
         return result
     except Exception as e:
-        logger.error("Error listing unified conversations: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Error listing conversations")
+        logger.warning("Unified conversation_messages unavailable, falling back to legacy table: %s", e)
+        try:
+            convs = (
+                db.query(models.Conversation)
+                .order_by(models.Conversation.updated_at.desc())
+                .limit(limit)
+                .all()
+            )
+            result: List[ConversationListItem] = []
+            for c in convs:
+                if not c.lead_id:
+                    continue
+                lead = crud.get_lead(db, c.lead_id)
+                if not lead or not _is_demo_lead(lead):
+                    continue
+
+                last_message = ""
+                last_type = "chat"
+                try:
+                    msgs = json.loads(c.messages or "[]")
+                    if isinstance(msgs, list) and msgs:
+                        msg = msgs[-1]
+                        if isinstance(msg, dict):
+                            last_message = str(msg.get("content") or "")
+                            last_type = str(msg.get("type") or "chat")
+                        else:
+                            last_message = str(msg)
+                except Exception:
+                    last_message = (c.messages or "")[:100]
+
+                if len(last_message) > 100:
+                    last_message = last_message[:100] + "..."
+
+                result.append(
+                    ConversationListItem(
+                        lead_id=lead.id,
+                        lead_name=getattr(lead, "name", None),
+                        lead_email=getattr(lead, "email", None),
+                        lead_phone=getattr(lead, "phone", None),
+                        lead_temperature=(
+                            str(getattr(lead, "temperature", ""))
+                            if getattr(lead, "temperature", None) is not None
+                            else None
+                        ),
+                        last_message=last_message,
+                        last_message_time=c.updated_at.isoformat(),
+                        last_channel="website",
+                        last_type=last_type,
+                    )
+                )
+            return result
+        except Exception as fallback_err:
+            logger.error("Error listing conversations via legacy fallback: %s", fallback_err, exc_info=True)
+            raise HTTPException(status_code=500, detail="Error listing conversations")
 
 
 @router.get("/conversations/{lead_id}", response_model=ConversationThreadResponse)
 def get_conversation_thread(lead_id: int, db: Session = Depends(get_db)):
     """Full unified conversation thread for a lead, ordered chronologically."""
     lead = crud.get_lead(db, lead_id)
-    if not lead:
+    if not lead or not _is_demo_lead(lead):
         raise HTTPException(status_code=404, detail="Lead not found")
 
     try:
@@ -144,8 +216,58 @@ def get_conversation_thread(lead_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error("Error retrieving unified conversation for lead_id=%s: %s", lead_id, e, exc_info=True)
-        raise HTTPException(status_code=500, detail="Error retrieving conversation")
+        logger.warning("Unified conversation thread unavailable for lead_id=%s, trying legacy fallback: %s", lead_id, e)
+        try:
+            conv = (
+                db.query(models.Conversation)
+                .filter(models.Conversation.lead_id == lead_id)
+                .order_by(models.Conversation.updated_at.desc())
+                .first()
+            )
+            messages: List[ConversationMessageItem] = []
+            if conv and conv.messages:
+                raw_msgs = json.loads(conv.messages or "[]")
+                if isinstance(raw_msgs, list):
+                    for idx, msg in enumerate(raw_msgs, start=1):
+                        content = msg.get("content") if isinstance(msg, dict) else str(msg)
+                        role = msg.get("role") if isinstance(msg, dict) else "unknown"
+                        ts = msg.get("timestamp") if isinstance(msg, dict) else None
+                        messages.append(
+                            ConversationMessageItem(
+                                id=idx,
+                                lead_id=lead_id,
+                                type="chat",
+                                channel="website",
+                                direction="inbound" if role in {"user", "lead"} else "outbound",
+                                sender="lead" if role in {"user", "lead"} else "ai",
+                                subject=None,
+                                content=str(content or ""),
+                                metadata=None,
+                                timestamp=str(ts or conv.updated_at.isoformat()),
+                            )
+                        )
+
+            lead_info = LeadInfo(
+                id=lead.id,
+                name=getattr(lead, "name", None),
+                email=getattr(lead, "email", None),
+                phone=getattr(lead, "phone", None),
+                temperature=str(getattr(lead, "temperature", "")) if getattr(lead, "temperature", None) is not None else None,
+                budget_min=getattr(lead, "budget_min", None),
+                budget_max=getattr(lead, "budget_max", None),
+                bedrooms=getattr(lead, "bedrooms", None),
+                timeline=getattr(lead, "timeline", None),
+                status=str(getattr(lead, "status", "")) if getattr(lead, "status", None) is not None else None,
+            )
+            return ConversationThreadResponse(lead=lead_info, messages=messages)
+        except Exception as fallback_err:
+            logger.error(
+                "Error retrieving conversation for lead_id=%s via fallback: %s",
+                lead_id,
+                fallback_err,
+                exc_info=True,
+            )
+            raise HTTPException(status_code=500, detail="Error retrieving conversation")
 
 
 # -------------------------------------
@@ -184,6 +306,8 @@ def list_chat_sessions(
         results: List[ChatSessionConversationResponse] = []
         for c in convs:
             lead = crud.get_lead(db, c.lead_id) if c.lead_id else None
+            if _demo_only_enabled() and not _is_demo_lead(lead):
+                continue
             results.append(
                 ChatSessionConversationResponse(
                     id=c.id,
@@ -211,6 +335,8 @@ def get_chat_session(session_id: str, db: Session = Depends(get_db)):
             raise HTTPException(status_code=404, detail="Chat session not found")
 
         lead = crud.get_lead(db, conv.lead_id) if conv.lead_id else None
+        if _demo_only_enabled() and not _is_demo_lead(lead):
+            raise HTTPException(status_code=404, detail="Chat session not found")
         return ChatSessionConversationResponse(
             id=conv.id,
             session_id=conv.session_id,
@@ -226,4 +352,3 @@ def get_chat_session(session_id: str, db: Session = Depends(get_db)):
     except Exception as e:
         logger.error("Error retrieving chat session %s: %s", session_id, e, exc_info=True)
         raise HTTPException(status_code=500, detail="Error retrieving chat session")
-

@@ -44,7 +44,11 @@ def _resolve_cors_origins() -> list[str]:
 
 
 cors_origins = _resolve_cors_origins()
-cors_origin_regex = (os.getenv("FRONTEND_ORIGIN_REGEX") or "").strip() or None
+# Accept Lovable hosted preview domains by default to avoid brittle per-preview CORS failures.
+cors_origin_regex = (
+    (os.getenv("FRONTEND_ORIGIN_REGEX") or "").strip()
+    or r"^https://([a-z0-9-]+\.)?lovable\.app$"
+)
 
 # CORS policy
 app.add_middleware(
