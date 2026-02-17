@@ -175,13 +175,12 @@ async def get_ai_activity(
             .filter(models.Appointment.scheduled_time >= yesterday)
             .join(models.Lead, models.Appointment.lead_id == models.Lead.id)
             .order_by(desc(models.Appointment.scheduled_time))
-            .limit(limit)
         )
         if _demo_only_enabled():
             recent_appointments = recent_appointments.filter(
                 models.Lead.source_identifier.like(_demo_like_pattern())
             )
-        recent_appointments = recent_appointments.all()
+        recent_appointments = recent_appointments.limit(limit).all()
 
         for appt in recent_appointments:
             ts = getattr(appt, "scheduled_time", None) or datetime.utcnow()
@@ -207,13 +206,12 @@ async def get_ai_activity(
             .filter(models.Conversation.created_at >= yesterday)
             .join(models.Lead, models.Conversation.lead_id == models.Lead.id)
             .order_by(desc(models.Conversation.created_at))
-            .limit(5)
         )
         if _demo_only_enabled():
             recent_conversations = recent_conversations.filter(
                 models.Lead.source_identifier.like(_demo_like_pattern())
             )
-        recent_conversations = recent_conversations.all()
+        recent_conversations = recent_conversations.limit(5).all()
 
         for conv in recent_conversations:
             ts = getattr(conv, "created_at", None) or datetime.utcnow()
