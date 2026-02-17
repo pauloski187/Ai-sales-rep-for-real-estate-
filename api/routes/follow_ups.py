@@ -37,6 +37,13 @@ def _is_demo_lead(lead: Optional[models.Lead]) -> bool:
     return source_identifier.startswith(f"{_demo_tag()}:")
 
 
+def _rollback_if_needed(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:
+        pass
+
+
 class FollowUpCreateRequest(BaseModel):
     lead_id: int
     follow_up_type: str = models.FollowUpType.MANUAL.value
@@ -113,6 +120,7 @@ def get_follow_ups_list(
             rows = [item for item in rows if _is_demo_lead(getattr(item, "lead", None))]
         return [_to_follow_up_response(item, now) for item in rows]
     except Exception as e:
+        _rollback_if_needed(db)
         logger.error("Error fetching follow-ups (returning empty list): %s", e, exc_info=True)
         return []
 
@@ -156,6 +164,7 @@ def get_stats(db: Session = Depends(get_db)):
             "total_pending": total_pending,
         }
     except Exception as e:
+        _rollback_if_needed(db)
         logger.error("Error fetching follow-up stats (returning zeros): %s", e, exc_info=True)
         return {"overdue": 0, "due_today": 0, "upcoming": 0, "total_pending": 0}
 
@@ -205,6 +214,7 @@ def send_follow_up_now(follow_up_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
+        _rollback_if_needed(db)
         logger.error("Error sending follow-up id=%s: %s", follow_up_id, e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -221,6 +231,7 @@ def mark_complete(follow_up_id: int, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
+        _rollback_if_needed(db)
         logger.error("Error marking follow-up complete: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -243,6 +254,7 @@ def snooze(follow_up_id: int, request: SnoozeRequest, db: Session = Depends(get_
     except HTTPException:
         raise
     except Exception as e:
+        _rollback_if_needed(db)
         logger.error("Error snoozing follow-up: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 

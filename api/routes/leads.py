@@ -41,6 +41,13 @@ def _is_demo_lead(lead: crud.Lead) -> bool:
     return source_identifier.startswith(f"{_demo_tag()}:")
 
 
+def _rollback_if_needed(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:
+        pass
+
+
 class LeadResponse(BaseModel):
     """Response model for lead data."""
     id: int
@@ -228,6 +235,7 @@ def get_all_leads(
         return [_to_lead_response(lead) for lead in leads]
     except Exception as e:
         logger.error(f"Error retrieving leads via ORM; using SQL fallback: {e}")
+        _rollback_if_needed(db)
         try:
             return _fallback_fetch_leads(db, status=status, skip=skip, limit=limit)
         except Exception as fallback_err:
@@ -399,6 +407,7 @@ def recent_leads(db: Session = Depends(get_db), limit: int = Query(10, ge=1, le=
         return results
     except Exception as e:
         logger.error(f"Error retrieving recent leads via ORM; using SQL fallback: {e}")
+        _rollback_if_needed(db)
         try:
             rows = _fallback_fetch_leads(db, status=None, skip=0, limit=limit)
             results = []

@@ -35,6 +35,13 @@ def _lead_query(db: Session):
     return query
 
 
+def _rollback_if_needed(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:
+        pass
+
+
 class LeadSource(BaseModel):
     """Single source segment for lead-source donut/pie chart visualizations."""
 
@@ -109,6 +116,7 @@ async def get_lead_sources(
 
         return LeadSourcesResponse(sources=sources, total=total_leads)
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error building lead sources payload")
         return LeadSourcesResponse(sources=[], total=0)
 
@@ -166,6 +174,7 @@ async def get_ai_activity(
                 )
                 activity_id += 1
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error building lead portion of AI activity feed")
 
     # Appointments
@@ -197,6 +206,7 @@ async def get_ai_activity(
             )
             activity_id += 1
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error building appointments portion of AI activity feed")
 
     # Conversations
@@ -228,6 +238,7 @@ async def get_ai_activity(
             )
             activity_id += 1
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error building conversations portion of AI activity feed")
 
     activities.sort(key=lambda item: item.get("timestamp") or datetime.min, reverse=True)
@@ -284,6 +295,7 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
         leads_with_appointments = leads_with_appointments_q.distinct().count()
         conversion_rate = (leads_with_appointments / total_leads * 100) if total_leads > 0 else 0.0
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error computing non-lead dashboard stats")
 
     return DashboardStats(
@@ -324,6 +336,7 @@ def leads_by_source(db: Session = Depends(get_db)):
 
         return payload
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error computing leads-by-source analytics")
         return []
 
@@ -355,6 +368,7 @@ def leads_trend(
 
         return trend
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error computing leads trend")
         return []
 
@@ -428,6 +442,7 @@ def performance_metrics(db: Session = Depends(get_db)):
             ],
         }
     except Exception:
+        _rollback_if_needed(db)
         logger.exception("Error computing performance metrics")
         return {
             "total_deals_closed": 0,

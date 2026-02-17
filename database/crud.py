@@ -13,6 +13,14 @@ logger = logging.getLogger(__name__)
 def create_lead(db: Session, **kwargs) -> Lead:
     """Creates a new lead in the database."""
     try:
+        # Handle schema drift where DB expects BOOLEAN but callers may still pass 0/1.
+        if "is_real_estate_related" in kwargs:
+            val = kwargs.get("is_real_estate_related")
+            if isinstance(val, str):
+                kwargs["is_real_estate_related"] = val.strip().lower() in {"1", "true", "yes", "y"}
+            else:
+                kwargs["is_real_estate_related"] = bool(val)
+
         new_lead = Lead(**kwargs)
         db.add(new_lead)
         db.commit()

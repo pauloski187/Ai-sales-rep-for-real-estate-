@@ -35,6 +35,13 @@ def _is_demo_lead(lead: Optional[models.Lead]) -> bool:
     return source_identifier.startswith(f"{_demo_tag()}:")
 
 
+def _rollback_if_needed(db: Session) -> None:
+    try:
+        db.rollback()
+    except Exception:
+        pass
+
+
 # -------------------------
 # Unified, per-lead threads
 # -------------------------
@@ -119,6 +126,7 @@ def get_conversations_list(
         return result
     except Exception as e:
         logger.warning("Unified conversation_messages unavailable, falling back to legacy table: %s", e)
+        _rollback_if_needed(db)
         try:
             convs = (
                 db.query(models.Conversation)
@@ -217,6 +225,7 @@ def get_conversation_thread(lead_id: int, db: Session = Depends(get_db)):
         raise
     except Exception as e:
         logger.warning("Unified conversation thread unavailable for lead_id=%s, trying legacy fallback: %s", lead_id, e)
+        _rollback_if_needed(db)
         try:
             conv = (
                 db.query(models.Conversation)
@@ -322,6 +331,7 @@ def list_chat_sessions(
             )
         return results
     except Exception as e:
+        _rollback_if_needed(db)
         logger.error("Error listing chat sessions: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Error listing chat sessions")
 
@@ -350,5 +360,6 @@ def get_chat_session(session_id: str, db: Session = Depends(get_db)):
     except HTTPException:
         raise
     except Exception as e:
+        _rollback_if_needed(db)
         logger.error("Error retrieving chat session %s: %s", session_id, e, exc_info=True)
         raise HTTPException(status_code=500, detail="Error retrieving chat session")

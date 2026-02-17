@@ -118,7 +118,7 @@ class Lead(Base):
         nullable=True,
     )
     source_identifier = Column(String(255), nullable=True)  # e.g. sender email, phone, etc.
-    is_real_estate_related = Column(Integer, default=0)  # 0=False, 1=True
+    is_real_estate_related = Column(Boolean, default=False)
     classification_notes = Column(Text, nullable=True)  # AI's reasoning
 
     created_at = Column(DateTime, default=datetime.utcnow)
