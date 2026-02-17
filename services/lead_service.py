@@ -3,6 +3,7 @@ from backend.config import get_settings
 import json
 from typing import Dict, List, Optional
 import logging
+import re
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -166,3 +167,90 @@ Now extract from the conversation above:
         
         # Default cold
         return "cold"
+
+    def extract_chat_qualification_fields(self, conversation_history: List[Dict]) -> Dict:
+        """
+        Lightweight regex-based extraction used in chat flow to avoid dropping
+        leads when LLM extraction is unavailable/timed out.
+        """
+        text = "\n".join(
+            str(m.get("content", ""))
+            for m in (conversation_history or [])
+            if isinstance(m, dict)
+        )
+        low = text.lower()
+
+        email_match = re.search(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", text, re.I)
+        phone_match = re.search(r"(\+?\d[\d\-\s()]{7,}\d)", text)
+        budget_match = re.search(r"\$?\s?(\d{2,3})(?:[,\s]?(\d{3}))?(?:\s?(k|m))?", low, re.I)
+
+        timeline = None
+        if re.search(r"\b(asap|immediately|ready now|this week|this month|urgent)\b", low):
+            timeline = "ready now"
+        elif re.search(r"\b(1[-\s]?2 months?|1[-\s]?3 months?|next few months?)\b", low):
+            timeline = "1-3 months"
+        elif re.search(r"\b(3[-\s]?6 months?|few months|later this year)\b", low):
+            timeline = "3-6 months"
+        elif re.search(r"\b(6[-\s]?12 months?|next year|6\+ months?)\b", low):
+            timeline = "6-12 months"
+        elif re.search(r"\b(just browsing|exploring|no rush|not sure when)\b", low):
+            timeline = "just browsing"
+
+        pre_approved = None
+        if re.search(r"\b(pre-?approved|pre approval|preapproved)\b", low):
+            pre_approved = True
+        elif re.search(r"\b(not pre-?approved|not yet approved|not approved)\b", low):
+            pre_approved = False
+
+        name = None
+        for pat in [
+            r"\bmy name is\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)",
+            r"\bi am\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)",
+            r"\bi'm\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)",
+        ]:
+            m = re.search(pat, text)
+            if m:
+                name = m.group(1).strip()
+                break
+
+        budget_min = None
+        budget_max = None
+        if budget_match:
+            a = budget_match.group(1) or ""
+            b = budget_match.group(2) or ""
+            suffix = (budget_match.group(3) or "").lower()
+            num = int(f"{a}{b}") if b else int(a)
+            if suffix == "k":
+                num *= 1000
+            elif suffix == "m":
+                num *= 1000000
+            budget_max = num
+
+        return {
+            "name": name,
+            "email": email_match.group(0) if email_match else None,
+            "phone": phone_match.group(0).strip() if phone_match else None,
+            "budget_min": budget_min,
+            "budget_max": budget_max,
+            "timeline": timeline,
+            "pre_approved": pre_approved,
+        }
+
+    def get_missing_chat_qualification_fields(self, data: Dict) -> List[str]:
+        required = ["name", "email", "phone", "budget_max", "timeline", "pre_approved"]
+        return [f for f in required if data.get(f) in (None, "", [])]
+
+    def build_chat_qualification_prompt(self, missing: List[str]) -> str:
+        labels = {
+            "name": "your full name",
+            "email": "your email address",
+            "phone": "your phone number",
+            "budget_max": "your budget range",
+            "timeline": "your buying timeline",
+            "pre_approved": "whether you are pre-approved (yes/no)",
+        }
+        missing_labels = [labels[m] for m in missing if m in labels]
+        if not missing_labels:
+            return ""
+        joined = ", ".join(missing_labels[:-1]) + (" and " + missing_labels[-1] if len(missing_labels) > 1 else missing_labels[0])
+        return f"Before I shortlist homes, please share {joined}."

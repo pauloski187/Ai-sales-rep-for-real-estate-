@@ -45,7 +45,7 @@ from backend.database.connection import SessionLocal
 from backend.database import crud
 from backend.database.models import SourceChannelEnum, FollowUpStage
 from backend.services.lead_service import LeadExtractor
-from typing import Dict, List
+from typing import Dict, List, Optional
 import json
 import logging
 from datetime import datetime
@@ -116,6 +116,9 @@ def _extract_and_persist_lead(session_id: str, messages_for_extraction: List[Dic
         if lead:
             update_data = {k: v for k, v in extracted_data.items() if v is not None}
             update_data["status"] = lead_status
+            update_data["source_channel"] = SourceChannelEnum.WEBSITE
+            update_data["source_identifier"] = session_id
+            update_data["is_real_estate_related"] = True
 
             # Convert list fields to JSON strings for DB storage
             if "preferred_neighborhoods" in update_data and update_data["preferred_neighborhoods"]:
@@ -134,6 +137,9 @@ def _extract_and_persist_lead(session_id: str, messages_for_extraction: List[Dic
                     create_data["preferred_neighborhoods"] = json.dumps(create_data["preferred_neighborhoods"])
                 if create_data.get("must_have_features"):
                     create_data["must_have_features"] = json.dumps(create_data["must_have_features"])
+                create_data["source_channel"] = SourceChannelEnum.WEBSITE
+                create_data["source_identifier"] = session_id
+                create_data["is_real_estate_related"] = True
 
                 lead = crud.create_lead(db, **create_data)
 
@@ -192,6 +198,7 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str
     session_id: str
+    lead_id: Optional[int] = None
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest, db: Session = Depends(get_db), background_tasks: BackgroundTasks = None):
@@ -208,8 +215,8 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
         # Ensure chat interactions always attach to a lead so the unified
         # conversation view can show every website message.
         lead_id: int
+        lead = None
         try:
-            lead = None
             db_conv = crud.get_conversation_by_session(db, request.session_id)
             if db_conv and db_conv.lead_id:
                 lead = crud.get_lead(db, db_conv.lead_id)
@@ -233,6 +240,7 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
                 )
 
             lead_id = int(lead.id)
+            logger.info("🔗 Lead linked for session=%s lead_id=%s", request.session_id, lead_id)
 
             # Keep the legacy session conversation table in sync.
             if db_conv is None:
@@ -281,11 +289,12 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
             "- General requests like 'show me homes' or 'what do you have available' \n\n"
             
             "Ask qualifying questions to better understand what they're looking for: \n"
+            "- Full name \n"
+            "- Email address \n"
+            "- Phone number \n"
             "- Budget range \n"
-            "- Preferred number of bedrooms \n"
-            "- Must-have features \n"
-            "- Location preferences \n"
             "- Timeline for moving \n\n"
+            "- Pre-approval status (yes/no) \n\n"
             
             "PROPERTY SHOWINGS & BOOKING - USE THE TOOL IMMEDIATELY:\n"
             "When users provide: name + email + property address + date + time, use the book_property_showing tool RIGHT AWAY.\n"
@@ -390,6 +399,70 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
         if ai_response is None:
             ai_response = _fallback_chat_reply(request.message)
 
+        # Deterministic qualification extraction in the request path so we always
+        # capture website leads even when LLM extraction/background tasks fail.
+        messages_for_extraction: List[Dict] = []
+        try:
+            for msg in memory.chat_memory.messages:
+                if isinstance(msg, dict):
+                    role = msg.get("role", "user")
+                    content = msg.get("content", "")
+                elif hasattr(msg, "type"):
+                    role = "user" if getattr(msg, "type") == "human" else "assistant"
+                    content = getattr(msg, "content", "")
+                elif HumanMessage is not None and isinstance(msg, HumanMessage):
+                    role = "user"
+                    content = getattr(msg, "content", "")
+                else:
+                    role = "assistant"
+                    content = getattr(msg, "content", str(msg))
+
+                if content:
+                    messages_for_extraction.append({"role": role, "content": content})
+            messages_for_extraction.append({"role": "user", "content": request.message})
+
+            chat_fields = lead_extractor.extract_chat_qualification_fields(messages_for_extraction)
+            missing_fields = lead_extractor.get_missing_chat_qualification_fields(chat_fields)
+            logger.info("🧾 Chat extracted fields session=%s -> %s", request.session_id, chat_fields)
+            logger.info("❓ Chat missing fields session=%s -> %s", request.session_id, missing_fields)
+
+            if lead_id:
+                update_payload = {
+                    "source_channel": SourceChannelEnum.WEBSITE,
+                    "source_identifier": request.session_id,
+                    "is_real_estate_related": True,
+                    "last_contact_at": datetime.utcnow(),
+                }
+                for key in ("name", "email", "phone", "budget_min", "budget_max", "timeline"):
+                    val = chat_fields.get(key)
+                    if val not in (None, ""):
+                        update_payload[key] = val
+
+                pre_approved = chat_fields.get("pre_approved")
+                if pre_approved is not None:
+                    existing_meta = {}
+                    try:
+                        existing_meta = json.loads((lead.classification_notes or "{}")) if lead else {}
+                    except Exception:
+                        existing_meta = {}
+                    existing_meta["pre_approved"] = bool(pre_approved)
+                    update_payload["classification_notes"] = json.dumps(existing_meta)
+
+                crud.update_lead(db, lead_id, **update_payload)
+                logger.info("💾 Lead updated from chat session=%s lead_id=%s", request.session_id, lead_id)
+
+            if missing_fields:
+                qualification_prompt = lead_extractor.build_chat_qualification_prompt(missing_fields)
+                if qualification_prompt:
+                    ai_response = f"{ai_response}\n\n{qualification_prompt}"
+            elif lead_id:
+                ai_response = (
+                    f"{ai_response}\n\n"
+                    f"Great, I have your qualification details saved (lead ID: {lead_id})."
+                )
+        except Exception as qual_err:
+            logger.error("Qualification flow failed session=%s: %s", request.session_id, qual_err, exc_info=True)
+
         # Persist unified conversation messages (inbound + outbound).
         if lead_id:
             try:
@@ -425,7 +498,7 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
         # 9. Schedule Lead Extraction and Persistence (fire-and-forget)
         try:
             # Convert messages to list of dicts for extractor (robust role handling)
-            messages_for_extraction: List[Dict] = []
+            messages_for_extraction = []
             for msg in memory.chat_memory.messages:
                 if isinstance(msg, dict):
                     # Simple dict message (from SimpleChatMemory or LangChain dict format)
@@ -459,7 +532,7 @@ async def chat(request: ChatRequest, db: Session = Depends(get_db), background_t
             # Log scheduling errors but do not block the user response
             logger.error(f"⚠️ Lead extraction scheduling failed: {leaf_err}")
 
-        return ChatResponse(response=ai_response, session_id=request.session_id)
+        return ChatResponse(response=ai_response, session_id=request.session_id, lead_id=(lead_id or None))
         
     except Exception as e:
         logger.error(f"Error in chat endpoint: {str(e)}")
