@@ -94,10 +94,12 @@ export const mockActivities: Activity[] = [
   { id: 'act-10', leadName: 'Yusuf Bello', action: 'filled budget form', source: 'WhatsApp', status: 'warm', timeAgo: '8 hours ago' },
 ];
 
-export const formatNaira = (amount: number) => {
-  if (amount >= 1000000) return `₦${(amount / 1000000).toFixed(0)}M`;
-  if (amount >= 1000) return `₦${(amount / 1000).toFixed(0)}K`;
-  return `₦${amount}`;
+export const formatUSD = (amount: number) => {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+  }).format(amount);
 };
 
 export const stageLabels: Record<PipelineStage, string> = {

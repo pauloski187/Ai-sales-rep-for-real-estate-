@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatNaira, stageLabels, type PipelineStage } from '@/data/mockData';
+import { formatUSD, stageLabels, type PipelineStage } from '@/data/mockData';
 import { cn } from '@/lib/utils';
 import { Search, GripVertical, RefreshCw } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -97,7 +97,7 @@ export default function Pipeline() {
                   <span className="text-xs bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full font-medium">{stageLeads.length}</span>
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mb-3">{formatNaira(getStageValue(stage))} total</p>
+              <p className="text-xs text-muted-foreground mb-3">{formatUSD(getStageValue(stage))} total</p>
 
               <div className="space-y-2 flex-1">
                 {stageLeads.map(lead => (
@@ -120,7 +120,7 @@ export default function Pipeline() {
                       <GripVertical className="w-4 h-4 text-muted-foreground/50 shrink-0 mt-1" />
                     </div>
                     <div className="flex items-center justify-between mt-2 pt-2 border-t border-border/50">
-                      <span className="text-xs font-medium text-foreground">{formatNaira(lead.budget)}</span>
+                      <span className="text-xs font-medium text-foreground">{formatUSD(lead.budget)}</span>
                       <StatusDot status={lead.status} />
                     </div>
                   </div>

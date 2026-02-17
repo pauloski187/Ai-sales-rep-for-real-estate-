@@ -87,9 +87,13 @@ function tempBadgeClass(temp: string) {
   }
 }
 
-function formatNaira(n?: number) {
+function formatUSD(n?: number) {
   if (!n) return '—';
-  return '₦' + n.toLocaleString();
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+  }).format(n);
 }
 
 // ── Components ──
@@ -229,7 +233,7 @@ function MessageThread({ leadId, onBack }: { leadId: number; onBack: () => void 
         {/* Quick stats */}
         <div className="flex gap-4 mt-3 text-xs">
           {lead.budget_max && (
-            <div><span className="text-muted-foreground">Budget:</span> <span className="font-medium text-foreground">{formatNaira(lead.budget_max)}</span></div>
+            <div><span className="text-muted-foreground">Budget:</span> <span className="font-medium text-foreground">{formatUSD(lead.budget_max)}</span></div>
           )}
           {lead.bedrooms && (
             <div><span className="text-muted-foreground">Beds:</span> <span className="font-medium text-foreground">{lead.bedrooms}BR</span></div>

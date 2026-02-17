@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Search, Filter, Download, RefreshCw, Eye, MessageSquare, Mail, Phone, CalendarDays, Trash2, X } from 'lucide-react';
-import { formatNaira, type LeadStatus, type LeadSource } from '@/data/mockData';
+import { formatUSD, type LeadStatus, type LeadSource } from '@/data/mockData';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -177,7 +177,7 @@ export default function Leads() {
                   <td className="p-3 hidden lg:table-cell text-muted-foreground">{lead.phone}</td>
                   <td className="p-3"><SourceBadge source={lead.source} /></td>
                   <td className="p-3"><StatusBadge status={lead.status} /></td>
-                  <td className="p-3 hidden lg:table-cell font-medium text-foreground">{formatNaira(lead.budget)}</td>
+                  <td className="p-3 hidden lg:table-cell font-medium text-foreground">{formatUSD(lead.budget)}</td>
                   <td className="p-3 hidden xl:table-cell text-muted-foreground">{lead.location}</td>
                   <td className="p-3 hidden md:table-cell text-muted-foreground text-xs">{timeAgo(lead.createdAt)}</td>
                   <td className="p-3" onClick={e => e.stopPropagation()}>
@@ -236,7 +236,7 @@ export default function Leads() {
                     </div>
                     <div>
                       <p className="text-xs text-muted-foreground">Budget</p>
-                      <p className="text-sm font-medium text-foreground">{formatNaira(selectedLead.budget)}</p>
+                      <p className="text-sm font-medium text-foreground">{formatUSD(selectedLead.budget)}</p>
                     </div>
                     <div>
                       <p className="text-xs text-muted-foreground">Timeline</p>
