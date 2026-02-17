@@ -35,6 +35,9 @@ function timeAgo(dateStr: string) {
 }
 
 export default function Leads() {
+  console.log("Leads component mounted");
+  console.log("API_BASE:", import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL);
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
@@ -52,7 +55,10 @@ export default function Leads() {
 
   const filtered = useMemo(() => {
     return leads.filter((l: Lead) => {
-      if (search && !l.name.toLowerCase().includes(search.toLowerCase()) && !l.email.toLowerCase().includes(search.toLowerCase())) return false;
+      const name = String(l?.name ?? '').toLowerCase();
+      const email = String(l?.email ?? '').toLowerCase();
+      const q = search.toLowerCase();
+      if (search && !name.includes(q) && !email.includes(q)) return false;
       if (statusFilter !== 'all' && l.status !== statusFilter) return false;
       if (sourceFilter !== 'all' && l.source !== sourceFilter) return false;
       return true;
@@ -80,7 +86,8 @@ export default function Leads() {
   if (isLoading && leads.length === 0) return <div className="flex items-center justify-center py-20 text-muted-foreground">Loading leads...</div>;
   if (isError && leads.length === 0) return <div className="flex items-center justify-center py-20 text-destructive">⚠️ Request failed on /api/leads — check backend connection.</div>;
 
-  return (
+  try {
+    return (
     <div className="space-y-4 max-w-7xl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -309,5 +316,9 @@ export default function Leads() {
         </DialogContent>
       </Dialog>
     </div>
-  );
+    );
+  } catch (error) {
+    console.error("Leads render error:", error);
+    return <div className="flex items-center justify-center py-20 text-destructive">⚠️ Request failed on /api/leads — check backend connection.</div>;
+  }
 }

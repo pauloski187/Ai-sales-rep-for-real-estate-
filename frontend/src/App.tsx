@@ -14,6 +14,7 @@ import Profile from "./pages/Profile";
 import FollowUps from "./pages/FollowUps";
 import Settings from "./pages/Settings";
 import NotFound from "./pages/NotFound";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 const queryClient = new QueryClient();
 
@@ -26,8 +27,22 @@ const App = () => (
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/" element={<Dashboard />} />
-            <Route path="/leads" element={<Leads />} />
-            <Route path="/pipeline" element={<Pipeline />} />
+            <Route
+              path="/leads"
+              element={
+                <ErrorBoundary fallback={<div className="flex items-center justify-center py-20 text-destructive">⚠️ Request failed on /api/leads — check backend connection.</div>}>
+                  <Leads />
+                </ErrorBoundary>
+              }
+            />
+            <Route
+              path="/pipeline"
+              element={
+                <ErrorBoundary fallback={<div className="flex items-center justify-center py-20 text-muted-foreground">⚠️ Could not load pipeline data.</div>}>
+                  <Pipeline />
+                </ErrorBoundary>
+              }
+            />
             <Route path="/appointments" element={<Appointments />} />
             <Route path="/conversations" element={<Conversations />} />
             <Route path="/demo" element={<Demo />} />

@@ -22,6 +22,9 @@ const StatusDot = ({ status }: { status: string }) => {
 };
 
 export default function Pipeline() {
+  console.log("Pipeline component mounted");
+  console.log("API_BASE:", import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL);
+
   const [search, setSearch] = useState('');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [localOverrides, setLocalOverrides] = useState<Record<string, PipelineStage>>({});
@@ -38,7 +41,7 @@ export default function Pipeline() {
   // Apply local drag overrides on top of API data
   const leads = apiLeads.map(l => localOverrides[l.id] ? { ...l, stage: localOverrides[l.id] } : l);
 
-  const filtered = leads.filter(l => !search || l.name.toLowerCase().includes(search.toLowerCase()));
+  const filtered = leads.filter(l => !search || String(l?.name ?? '').toLowerCase().includes(search.toLowerCase()));
 
   const getStageLeads = (stage: PipelineStage) => filtered.filter(l => l.stage === stage);
   const getStageValue = (stage: PipelineStage) => getStageLeads(stage).reduce((sum, l) => sum + l.budget, 0);
@@ -63,7 +66,8 @@ export default function Pipeline() {
   if (isLoading && apiLeads.length === 0) return <div className="flex items-center justify-center py-20 text-muted-foreground">Loading pipeline...</div>;
   if (isError && apiLeads.length === 0) return <div className="flex items-center justify-center py-20 text-muted-foreground">⚠️ Could not load pipeline data.</div>;
 
-  return (
+  try {
+    return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -130,5 +134,9 @@ export default function Pipeline() {
         })}
       </div>
     </div>
-  );
+    );
+  } catch (error) {
+    console.error("Pipeline render error:", error);
+    return <div className="flex items-center justify-center py-20 text-muted-foreground">⚠️ Could not load pipeline data.</div>;
+  }
 }
