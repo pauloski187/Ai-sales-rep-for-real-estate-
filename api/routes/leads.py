@@ -22,7 +22,7 @@ class LeadResponse(BaseModel):
     budget_min: Optional[int]
     budget_max: Optional[int]
     bedrooms: Optional[int]
-    bathrooms: Optional[int]
+    bathrooms: Optional[float]
     preferred_neighborhoods: Optional[str]
     must_have_features: Optional[str]
     timeline: Optional[str]
@@ -77,7 +77,7 @@ class LeadUpdateRequest(BaseModel):
     budget_min: Optional[int] = None
     budget_max: Optional[int] = None
     bedrooms: Optional[int] = None
-    bathrooms: Optional[int] = None
+    bathrooms: Optional[float] = None
     preferred_neighborhoods: Optional[str] = None
     must_have_features: Optional[str] = None
     timeline: Optional[str] = None
