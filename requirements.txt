@@ -19,3 +19,4 @@ resend
 python-dateutil
 email-validator
 langsmith
+python-multipart
