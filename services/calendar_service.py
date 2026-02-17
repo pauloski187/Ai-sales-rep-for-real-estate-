@@ -202,13 +202,7 @@ class CalendarService:
             response = requests.get(url, headers=self.v2_headers, params=params, timeout=10)
             response.raise_for_status()
             payload = response.json()
-            logger.info(
-                "Cal.com availability response | status=%s | eventTypeId=%s | params=%s | body=%s",
-                response.status_code,
-                self.event_type_id,
-                params,
-                payload,
-            )
+            logger.info(f"Cal.com availability response: {response.status_code} {response.text}")
             day_slots = payload.get("data", {})
 
             for slots in day_slots.values():
@@ -349,11 +343,7 @@ class CalendarService:
                 json=payload,
                 timeout=10,
             )
-            logger.info(
-                "Cal.com booking response | status=%s | body=%s",
-                response.status_code,
-                response.text,
-            )
+            logger.info(f"Cal.com booking response: {response.status_code} {response.text}")
 
             if response.status_code in [200, 201]:
                 booking_data = response.json()
