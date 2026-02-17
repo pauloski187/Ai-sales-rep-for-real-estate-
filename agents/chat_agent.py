@@ -20,6 +20,8 @@ class RealtyChatAgent:
         self.settings = get_settings()
         self.lead_service = LeadService()
         self.memory: dict[str, list] = defaultdict(list)
+        self.max_iterations = 3
+        self.agent_timeout_seconds = 10
         self._llm = None
 
         if self.settings.GROQ_API_KEY:
@@ -27,6 +29,25 @@ class RealtyChatAgent:
             self._agent = create_react_agent(self._llm, TOOLS)
         else:
             self._agent = None
+
+    def _load_session_history(self, session_id: str) -> list:
+        db = SessionLocal()
+        try:
+            rows = crud.get_session_conversation(db, session_id=session_id, limit=500)
+        finally:
+            db.close()
+
+        history: list = []
+        for row in rows:
+            role = (getattr(row, "role", "") or "").lower()
+            text = getattr(row, "message", "") or ""
+            if not text:
+                continue
+            if role == "assistant":
+                history.append(AIMessage(content=text))
+            else:
+                history.append(HumanMessage(content=text))
+        return history
 
     def _persist_lead_from_message(self, session_id: str, message: str) -> int | None:
         extracted = self.lead_service.extract_fields(message)
@@ -197,15 +218,23 @@ class RealtyChatAgent:
         finally:
             db.close()
 
+        # Always rebuild memory from DB so every invocation contains full session history.
+        db_history = self._load_session_history(session_id)
+        self.memory[session_id] = list(db_history)
+
         if self._agent is None:
             reply = self._search_fallback_reply(session_id, message)
         else:
             history = self.memory[session_id]
-            messages = [SystemMessage(content=SYSTEM_PROMPT), *history, HumanMessage(content=message)]
+            # Current user message was already persisted; history includes it.
+            messages = [SystemMessage(content=SYSTEM_PROMPT), *history]
             try:
                 result = await asyncio.wait_for(
-                    self._agent.ainvoke({"messages": messages}, config={"recursion_limit": 12}),
-                    timeout=self.settings.CHAT_AGENT_TIMEOUT_SECONDS,
+                    self._agent.ainvoke(
+                        {"messages": messages},
+                        config={"recursion_limit": 12, "max_iterations": self.max_iterations},
+                    ),
+                    timeout=self.agent_timeout_seconds,
                 )
                 reply = ""
                 if isinstance(result, dict) and result.get("messages"):
@@ -227,7 +256,7 @@ class RealtyChatAgent:
                 if not reply or self._looks_like_tool_leak(reply):
                     reply = self._search_fallback_reply(session_id, message)
             except Exception:
-                reply = self._search_fallback_reply(session_id, message)
+                reply = "I apologize, I ran into an issue. Could you please repeat your last message?"
 
         self.memory[session_id].append(HumanMessage(content=message))
         self.memory[session_id].append(AIMessage(content=reply))
