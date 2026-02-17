@@ -44,11 +44,13 @@ def _resolve_cors_origins() -> list[str]:
 
 
 cors_origins = _resolve_cors_origins()
+cors_origin_regex = (os.getenv("FRONTEND_ORIGIN_REGEX") or "").strip() or None
 
 # CORS policy
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
+    allow_origin_regex=cors_origin_regex,
     # Wildcard origins + credentials breaks browser CORS. We don't use cookies here.
     allow_credentials=False,
     allow_methods=["*"],

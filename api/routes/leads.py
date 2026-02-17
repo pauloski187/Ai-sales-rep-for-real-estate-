@@ -8,10 +8,37 @@ from backend.database.models import LeadStatus
 from pydantic import BaseModel
 from typing import Optional, List
 import logging
+import os
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
+
+
+def _demo_only_enabled() -> bool:
+    return os.getenv("DEMO_ONLY_MODE", "true").strip().lower() in {"1", "true", "yes"}
+
+
+def _demo_tag() -> str:
+    return (os.getenv("DEMO_DATA_TAG") or DEFAULT_DEMO_TAG).strip()
+
+
+def _demo_like_pattern() -> str:
+    return f"{_demo_tag()}:%"
+
+
+def _apply_demo_filter(query):
+    if not _demo_only_enabled():
+        return query
+    return query.filter(crud.Lead.source_identifier.like(_demo_like_pattern()))
+
+
+def _is_demo_lead(lead: crud.Lead) -> bool:
+    if not _demo_only_enabled():
+        return True
+    source_identifier = getattr(lead, "source_identifier", "") or ""
+    return source_identifier.startswith(f"{_demo_tag()}:")
 
 
 class LeadResponse(BaseModel):
@@ -85,11 +112,16 @@ def _safe_parse_int(value):
 
 
 def _fallback_fetch_leads(db: Session, status: Optional[str], skip: int, limit: int):
-    where_clause = ""
+    where_clauses = []
     params = {"skip": skip, "limit": limit}
     if status:
-        where_clause = "WHERE status = :status"
+        where_clauses.append("status = :status")
         params["status"] = status
+    if _demo_only_enabled():
+        where_clauses.append("source_identifier LIKE :demo_like")
+        params["demo_like"] = _demo_like_pattern()
+
+    where_clause = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
     rows = db.execute(
         text(
@@ -179,9 +211,20 @@ def get_all_leads(
     """
     try:
         if status:
-            leads = db.query(crud.Lead).filter(crud.Lead.status == status).offset(skip).limit(limit).all()
+            leads = (
+                _apply_demo_filter(db.query(crud.Lead).filter(crud.Lead.status == status))
+                .offset(skip)
+                .limit(limit)
+                .all()
+            )
         else:
-            leads = db.query(crud.Lead).order_by(crud.Lead.created_at.desc()).offset(skip).limit(limit).all()
+            leads = (
+                _apply_demo_filter(db.query(crud.Lead))
+                .order_by(crud.Lead.created_at.desc())
+                .offset(skip)
+                .limit(limit)
+                .all()
+            )
         return [_to_lead_response(lead) for lead in leads]
     except Exception as e:
         logger.error(f"Error retrieving leads via ORM; using SQL fallback: {e}")
@@ -204,7 +247,7 @@ def get_lead(lead_id: int, db: Session = Depends(get_db)):
     """
     try:
         lead = crud.get_lead(db, lead_id)
-        if not lead:
+        if not lead or not _is_demo_lead(lead):
             raise HTTPException(status_code=404, detail="Lead not found")
         return _to_lead_response(lead)
     except HTTPException:
@@ -232,7 +275,7 @@ def update_lead(
     """
     try:
         lead = crud.get_lead(db, lead_id)
-        if not lead:
+        if not lead or not _is_demo_lead(lead):
             raise HTTPException(status_code=404, detail="Lead not found")
         
         update_data = lead_update.dict(exclude_unset=True)
@@ -257,7 +300,7 @@ def delete_lead(lead_id: int, db: Session = Depends(get_db)):
     """
     try:
         lead = crud.get_lead(db, lead_id)
-        if not lead:
+        if not lead or not _is_demo_lead(lead):
             raise HTTPException(status_code=404, detail="Lead not found")
         
         db.delete(lead)
@@ -276,8 +319,13 @@ def get_hot_leads(db: Session = Depends(get_db), limit: int = Query(50, ge=1, le
     Get all leads with 'hot' status (ready to convert).
     """
     try:
-        leads = db.query(crud.Lead).filter(crud.Lead.status == "hot").order_by(crud.Lead.updated_at.desc()).limit(limit).all()
-        return [LeadResponse.from_orm(lead) for lead in leads]
+        leads = (
+            _apply_demo_filter(db.query(crud.Lead).filter(crud.Lead.status == "hot"))
+            .order_by(crud.Lead.updated_at.desc())
+            .limit(limit)
+            .all()
+        )
+        return [_to_lead_response(lead) for lead in leads]
     except Exception as e:
         logger.error(f"Error retrieving hot leads: {e}")
         raise HTTPException(status_code=500, detail="Error retrieving leads")
@@ -289,8 +337,13 @@ def get_warm_leads(db: Session = Depends(get_db), limit: int = Query(50, ge=1, l
     Get all leads with 'warm' status (potential converters).
     """
     try:
-        leads = db.query(crud.Lead).filter(crud.Lead.status == "warm").order_by(crud.Lead.updated_at.desc()).limit(limit).all()
-        return [LeadResponse.from_orm(lead) for lead in leads]
+        leads = (
+            _apply_demo_filter(db.query(crud.Lead).filter(crud.Lead.status == "warm"))
+            .order_by(crud.Lead.updated_at.desc())
+            .limit(limit)
+            .all()
+        )
+        return [_to_lead_response(lead) for lead in leads]
     except Exception as e:
         logger.error(f"Error retrieving warm leads: {e}")
         raise HTTPException(status_code=500, detail="Error retrieving leads")
@@ -304,11 +357,11 @@ def leads_stats(db: Session = Depends(get_db)):
         today_midnight = __import__('datetime').datetime(now.year, now.month, now.day)
 
         # Simple direct counts using the Lead model exposed in crud
-        total_leads = db.query(crud.Lead).count()
-        hot = db.query(crud.Lead).filter(crud.Lead.status == 'hot').count()
-        warm = db.query(crud.Lead).filter(crud.Lead.status == 'warm').count()
-        cold = db.query(crud.Lead).filter(crud.Lead.status == 'cold').count()
-        new_today = db.query(crud.Lead).filter(crud.Lead.created_at >= today_midnight).count()
+        total_leads = _apply_demo_filter(db.query(crud.Lead)).count()
+        hot = _apply_demo_filter(db.query(crud.Lead).filter(crud.Lead.status == 'hot')).count()
+        warm = _apply_demo_filter(db.query(crud.Lead).filter(crud.Lead.status == 'warm')).count()
+        cold = _apply_demo_filter(db.query(crud.Lead).filter(crud.Lead.status == 'cold')).count()
+        new_today = _apply_demo_filter(db.query(crud.Lead).filter(crud.Lead.created_at >= today_midnight)).count()
 
         return {
             "total": total_leads,
@@ -324,7 +377,7 @@ def leads_stats(db: Session = Depends(get_db)):
 def recent_leads(db: Session = Depends(get_db), limit: int = Query(10, ge=1, le=100)):
     """Return recent leads with a short conversation preview if available."""
     try:
-        leads = db.query(crud.Lead).order_by(crud.Lead.created_at.desc()).limit(limit).all()
+        leads = _apply_demo_filter(db.query(crud.Lead)).order_by(crud.Lead.created_at.desc()).limit(limit).all()
         # Attach a small conversation preview if conversation exists
         results = []
         for lead in leads:
@@ -339,7 +392,7 @@ def recent_leads(db: Session = Depends(get_db), limit: int = Query(10, ge=1, le=
                 except Exception:
                     preview = None
 
-            lr = LeadResponse.from_orm(lead)
+            lr = _to_lead_response(lead)
             lr_dict = lr.dict()
             lr_dict["conversation_preview"] = preview
             results.append(lr_dict)
@@ -367,10 +420,10 @@ def update_lead_status(lead_id: int, payload: dict, db: Session = Depends(get_db
         if status not in ('hot', 'warm', 'cold'):
             raise HTTPException(status_code=400, detail="Invalid status value")
         lead = crud.get_lead(db, lead_id)
-        if not lead:
+        if not lead or not _is_demo_lead(lead):
             raise HTTPException(status_code=404, detail="Lead not found")
         updated = crud.update_lead(db, lead_id, status=status)
-        return LeadResponse.from_orm(updated)
+        return _to_lead_response(updated)
     except HTTPException:
         raise
     except Exception as e:
@@ -387,14 +440,14 @@ def add_lead_notes(lead_id: int, payload: dict, db: Session = Depends(get_db)):
             raise HTTPException(status_code=400, detail="Notes must be a non-empty string")
 
         lead = crud.get_lead(db, lead_id)
-        if not lead:
+        if not lead or not _is_demo_lead(lead):
             raise HTTPException(status_code=404, detail="Lead not found")
 
         timestamp = __import__('datetime').datetime.utcnow().isoformat()
         new_entry = f"[{timestamp}] {notes.strip()}\n"
         updated_notes = (lead.notes or "") + new_entry
         updated = crud.update_lead(db, lead_id, notes=updated_notes)
-        return LeadResponse.from_orm(updated)
+        return _to_lead_response(updated)
     except HTTPException:
         raise
     except Exception as e:
