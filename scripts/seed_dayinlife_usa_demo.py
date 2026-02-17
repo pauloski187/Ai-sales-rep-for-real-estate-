@@ -21,6 +21,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from typing import Dict, List, Tuple
 
+from sqlalchemy import MetaData, Table, func
 from backend.database.connection import SessionLocal
 from backend.database import models
 
@@ -540,7 +541,7 @@ def seed_leads(db) -> Dict[str, models.Lead]:
             notes=f"[{DEMO_TAG}] story_stage={item['story_stage']} | {item['notes']}",
             source_channel=item["source_channel"],
             source_identifier=f"{DEMO_TAG}:{idx:02d}:{item['key']}",
-            is_real_estate_related=1,
+            is_real_estate_related=True,
             classification_notes=f"demo_seed:{item['story_stage']}",
             created_at=item["created_at"],
             updated_at=item["last_contact_at"],
@@ -693,18 +694,50 @@ def seed_conversations(db, lead_map: Dict[str, models.Lead]) -> int:
 
 
 def seed_appointments(db, lead_map: Dict[str, models.Lead]) -> int:
+    # Reflect the live DB table so this seeder works even if appointment columns
+    # differ slightly across environments.
+    appointments_table = Table("appointments", MetaData(), autoload_with=db.bind)
+    columns = {c.name for c in appointments_table.columns}
+
+    time_col = next(
+        (c for c in ("scheduled_time", "scheduled_datetime", "start_time", "appointment_time") if c in columns),
+        None,
+    )
+    address_col = next(
+        (c for c in ("property_address", "address", "location", "title") if c in columns),
+        None,
+    )
+    booking_col = next((c for c in ("cal_booking_id", "calendar_event_id", "booking_id") if c in columns), None)
+    status_col = "status" if "status" in columns else None
+    lead_col = "lead_id" if "lead_id" in columns else None
+
+    if not lead_col:
+        LOGGER.warning("Appointments table has no lead_id column; skipping appointment seed.")
+        return 0
+    if not time_col:
+        LOGGER.warning("Appointments table has no time column; skipping appointment seed.")
+        return 0
+    if not address_col:
+        LOGGER.warning("Appointments table has no address/title column; skipping appointment seed.")
+        return 0
+
     count = 0
     for idx, appt in enumerate(APPOINTMENTS_DATA, start=1):
-        row = models.Appointment(
-            lead_id=lead_map[appt["key"]].id,
-            property_address=appt["property_address"],
-            scheduled_time=appt["when"],
-            cal_booking_id=f"{DEMO_TAG}-cal-{idx:03d}",
-            status=appt["status"],
-            reminder_24h_sent=appt["status"] in {"completed", "cancelled"},
-            reminder_1h_sent=appt["status"] in {"completed", "cancelled"},
-        )
-        db.add(row)
+        payload = {
+            lead_col: lead_map[appt["key"]].id,
+            address_col: appt["property_address"],
+            time_col: appt["when"],
+        }
+        if booking_col:
+            payload[booking_col] = f"{DEMO_TAG}-cal-{idx:03d}"
+        if status_col:
+            payload[status_col] = appt["status"]
+        if "reminder_24h_sent" in columns:
+            payload["reminder_24h_sent"] = False
+        if "reminder_1h_sent" in columns:
+            payload["reminder_1h_sent"] = False
+
+        db.execute(appointments_table.insert().values(**payload))
         count += 1
     db.commit()
     LOGGER.info("Appointments created: %d", count)
@@ -815,18 +848,20 @@ def print_summary(db, lead_map: Dict[str, models.Lead], created_counts: Dict[str
         story_stage_counter[story_stage] += 1
 
     pending_followups = (
-        db.query(models.FollowUp)
+        db.query(func.count(models.FollowUp.id))
         .join(models.Lead, models.Lead.id == models.FollowUp.lead_id)
         .filter(models.Lead.source_identifier.like(f"{DEMO_TAG}:%"))
         .filter(models.FollowUp.status == models.FollowUpStatus.PENDING.value)
-        .count()
+        .scalar()
+        or 0
     )
     active_appointments = (
-        db.query(models.Appointment)
+        db.query(func.count(models.Appointment.id))
         .join(models.Lead, models.Lead.id == models.Appointment.lead_id)
         .filter(models.Lead.source_identifier.like(f"{DEMO_TAG}:%"))
         .filter(models.Appointment.status == "scheduled")
-        .count()
+        .scalar()
+        or 0
     )
     won = story_stage_counter.get("closed_won", 0)
     lost = story_stage_counter.get("lost", 0)
@@ -923,4 +958,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

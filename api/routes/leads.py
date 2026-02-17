@@ -113,7 +113,7 @@ def get_all_leads(
         raise HTTPException(status_code=500, detail="Error retrieving leads")
 
 
-@router.get("/leads/{lead_id}", response_model=LeadResponse)
+@router.get("/leads/{lead_id:int}", response_model=LeadResponse)
 def get_lead(lead_id: int, db: Session = Depends(get_db)):
     """
     Retrieve a specific lead by ID.
@@ -135,7 +135,7 @@ def get_lead(lead_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail="Error retrieving lead")
 
 
-@router.patch("/leads/{lead_id}", response_model=LeadResponse)
+@router.patch("/leads/{lead_id:int}", response_model=LeadResponse)
 def update_lead(
     lead_id: int,
     lead_update: LeadUpdateRequest,
@@ -166,7 +166,7 @@ def update_lead(
         raise HTTPException(status_code=500, detail="Error updating lead")
 
 
-@router.delete("/leads/{lead_id}")
+@router.delete("/leads/{lead_id:int}")
 def delete_lead(lead_id: int, db: Session = Depends(get_db)):
     """
     Delete a lead by ID.
@@ -270,7 +270,7 @@ def recent_leads(db: Session = Depends(get_db), limit: int = Query(10, ge=1, le=
         raise HTTPException(status_code=500, detail="Error retrieving recent leads")
 
 
-@router.patch("/leads/{lead_id}/status")
+@router.patch("/leads/{lead_id:int}/status")
 def update_lead_status(lead_id: int, payload: dict, db: Session = Depends(get_db)):
     """Update only the status of a lead."""
     try:
@@ -289,7 +289,7 @@ def update_lead_status(lead_id: int, payload: dict, db: Session = Depends(get_db
         raise HTTPException(status_code=500, detail="Error updating lead status")
 
 
-@router.post("/leads/{lead_id}/notes")
+@router.post("/leads/{lead_id:int}/notes")
 def add_lead_notes(lead_id: int, payload: dict, db: Session = Depends(get_db)):
     """Append notes to a lead with a timestamp."""
     try:
