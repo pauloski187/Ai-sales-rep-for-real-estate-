@@ -257,17 +257,23 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
         week_start = datetime.utcnow() - timedelta(days=7)
         new_leads_week = _lead_query(db).filter(models.Lead.created_at >= week_start).count()
 
-        appointments_q = db.query(models.Appointment)
+        total_appointments_q = db.query(func.count(models.Appointment.id)).select_from(models.Appointment)
         if _demo_only_enabled():
-            appointments_q = appointments_q.join(models.Lead, models.Appointment.lead_id == models.Lead.id).filter(
-                models.Lead.source_identifier.like(_demo_like_pattern())
-            )
+            total_appointments_q = total_appointments_q.join(
+                models.Lead, models.Appointment.lead_id == models.Lead.id
+            ).filter(models.Lead.source_identifier.like(_demo_like_pattern()))
+        total_appointments = total_appointments_q.scalar() or 0
 
-        total_appointments = appointments_q.count()
+        upcoming_appointments_q = db.query(func.count(models.Appointment.id)).select_from(models.Appointment)
+        if _demo_only_enabled():
+            upcoming_appointments_q = upcoming_appointments_q.join(
+                models.Lead, models.Appointment.lead_id == models.Lead.id
+            ).filter(models.Lead.source_identifier.like(_demo_like_pattern()))
         upcoming_appointments = (
-            appointments_q.filter(models.Appointment.scheduled_time > datetime.utcnow())
+            upcoming_appointments_q.filter(models.Appointment.scheduled_time > datetime.utcnow())
             .filter(models.Appointment.status == "scheduled")
-            .count()
+            .scalar()
+            or 0
         )
 
         leads_with_appointments_q = db.query(models.Appointment.lead_id).filter(
