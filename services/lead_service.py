@@ -178,11 +178,30 @@ Now extract from the conversation above:
             for m in (conversation_history or [])
             if isinstance(m, dict)
         )
+        # Normalize emails with accidental spaces around '@' (e.g., "james @gmail.com").
+        email_normalized_text = re.sub(r"\s*@\s*", "@", text)
         low = text.lower()
 
-        email_match = re.search(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", text, re.I)
+        email_match = re.search(
+            r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b",
+            email_normalized_text,
+            re.I,
+        )
         phone_match = re.search(r"(\+?\d[\d\-\s()]{7,}\d)", text)
-        budget_match = re.search(r"\$?\s?(\d{2,3})(?:[,\s]?(\d{3}))?(?:\s?(k|m))?", low, re.I)
+        budget_match = None
+        budget_patterns = [
+            # "$500k", "$500,000", "usd 500000"
+            r"(?:\$|usd)\s*(\d{2,3}(?:[,\s]?\d{3})+|\d{2,9})(?:\s*(k|m))?",
+            # "budget 500k", "under 600000", "up to 750000"
+            r"\b(?:budget|under|around|about|max(?:imum)?|up to|between)\b[\s:$]*"
+            r"(\d{2,3}(?:[,\s]?\d{3})+|\d{2,9})(?:\s*(k|m))?",
+            # Bare compact notation: "500k", "1.2m"
+            r"\b(\d+(?:\.\d+)?)\s*(k|m)\b",
+        ]
+        for pat in budget_patterns:
+            budget_match = re.search(pat, low, re.I)
+            if budget_match:
+                break
 
         timeline = None
         if re.search(r"\b(asap|immediately|ready now|this week|this month|urgent)\b", low):
@@ -216,19 +235,20 @@ Now extract from the conversation above:
         budget_min = None
         budget_max = None
         if budget_match:
-            a = budget_match.group(1) or ""
-            b = budget_match.group(2) or ""
-            suffix = (budget_match.group(3) or "").lower()
-            num = int(f"{a}{b}") if b else int(a)
+            raw_amount = (budget_match.group(1) or "").replace(",", "").replace(" ", "")
+            suffix = (budget_match.group(2) or "").lower()
+            num = float(raw_amount)
             if suffix == "k":
                 num *= 1000
             elif suffix == "m":
                 num *= 1000000
-            budget_max = num
+            # Guard against street numbers and tiny values being treated as budget.
+            if num >= 50000:
+                budget_max = int(num)
 
         return {
             "name": name,
-            "email": email_match.group(0) if email_match else None,
+            "email": (email_match.group(0).replace(" ", "") if email_match else None),
             "phone": phone_match.group(0).strip() if phone_match else None,
             "budget_min": budget_min,
             "budget_max": budget_max,

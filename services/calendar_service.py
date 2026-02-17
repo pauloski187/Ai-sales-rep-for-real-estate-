@@ -202,6 +202,13 @@ class CalendarService:
             response = requests.get(url, headers=self.v2_headers, params=params, timeout=10)
             response.raise_for_status()
             payload = response.json()
+            logger.info(
+                "Cal.com availability response | status=%s | eventTypeId=%s | params=%s | body=%s",
+                response.status_code,
+                self.event_type_id,
+                params,
+                payload,
+            )
             day_slots = payload.get("data", {})
 
             for slots in day_slots.values():
@@ -214,7 +221,12 @@ class CalendarService:
                         return True
             return False
         except Exception as e:
-            logger.error(f"Failed to check availability: {e}")
+            logger.error(
+                "Failed to check availability for eventTypeId=%s, target=%s: %s",
+                self.event_type_id,
+                date.isoformat(),
+                e,
+            )
             return False
 
     def get_available_slots(self, date: date, count: int = 3) -> List[datetime]:
@@ -336,6 +348,11 @@ class CalendarService:
                 headers=self.headers,
                 json=payload,
                 timeout=10,
+            )
+            logger.info(
+                "Cal.com booking response | status=%s | body=%s",
+                response.status_code,
+                response.text,
             )
 
             if response.status_code in [200, 201]:

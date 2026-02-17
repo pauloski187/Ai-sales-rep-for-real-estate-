@@ -83,23 +83,15 @@ def book_showing(
         if parsed_datetime < datetime.now():
             return f"The date/time you provided ({parsed_datetime.strftime('%B %d at %I:%M %p')}) is in the past. Please choose a future date/time."
 
-        # Check slot availability before attempting to create a Cal.com booking
+        # Check slot availability before attempting to create a Cal.com booking.
+        # Fallback behavior: even if availability says False (or check is stale),
+        # still attempt booking and let Cal.com be the source of truth.
         is_available = calendar.check_availability(parsed_datetime, duration_minutes=30)
         logger.info("Availability check for %s: %s", parsed_datetime.isoformat(), is_available)
         if not is_available:
-            alternatives = calendar.get_available_slots(parsed_datetime.date(), count=3)
-            if alternatives:
-                alt_lines = "\n".join(
-                    f"- {slot.strftime('%A, %B %d at %I:%M %p')}" for slot in alternatives
-                )
-                return (
-                    f"That time slot ({parsed_datetime.strftime('%A, %B %d at %I:%M %p')}) is not available.\n"
-                    f"Here are the next available times:\n{alt_lines}\n"
-                    "Reply with one of these times and I will book it for you."
-                )
-            return (
-                f"That time slot ({parsed_datetime.strftime('%A, %B %d at %I:%M %p')}) is not available right now. "
-                "Please share another preferred time."
+            logger.warning(
+                "Availability check returned False for %s; attempting booking anyway.",
+                parsed_datetime.isoformat(),
             )
 
         # Create the booking via Cal.com
@@ -115,6 +107,17 @@ def book_showing(
         if not booking_result["success"]:
             error_msg = booking_result.get("error", "Unknown error")
             logger.error(f"Booking failed: {error_msg}")
+            if not is_available:
+                alternatives = calendar.get_available_slots(parsed_datetime.date(), count=3)
+                if alternatives:
+                    alt_lines = "\n".join(
+                        f"- {slot.strftime('%A, %B %d at %I:%M %p')}" for slot in alternatives
+                    )
+                    return (
+                        f"I couldn't confirm that slot ({parsed_datetime.strftime('%A, %B %d at %I:%M %p')}).\n"
+                        f"Here are the next available times:\n{alt_lines}\n"
+                        "Reply with one of these times and I will book it for you."
+                    )
             return f"I wasn't able to book the appointment: {error_msg}. Please try again or contact us directly."
 
         # Successfully created Cal.com booking
