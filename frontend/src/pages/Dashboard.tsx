@@ -12,7 +12,12 @@ const StatusBadge = ({ status }: { status: string }) => {
 };
 
 const SourceBadge = ({ source }: { source: string }) => {
-  const colors: Record<string, string> = { Gmail: 'bg-destructive/10 text-destructive', Website: 'bg-primary/10 text-primary', WhatsApp: 'bg-success/10 text-success' };
+  const colors: Record<string, string> = {
+    Gmail: 'bg-destructive/10 text-destructive',
+    Website: 'bg-primary/10 text-primary',
+    WhatsApp: 'bg-success/10 text-success',
+    Phone: 'bg-warning/10 text-warning',
+  };
   return <span className={`${colors[source] ?? 'bg-muted text-muted-foreground'} text-xs font-medium px-2 py-0.5 rounded-full`}>{source}</span>;
 };
 

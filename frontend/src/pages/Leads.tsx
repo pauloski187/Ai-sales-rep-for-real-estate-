@@ -16,7 +16,12 @@ const StatusBadge = ({ status }: { status: string }) => {
 };
 
 const SourceBadge = ({ source }: { source: string }) => {
-  const colors: Record<string, string> = { Gmail: 'bg-destructive/10 text-destructive', Website: 'bg-primary/10 text-primary', WhatsApp: 'bg-success/10 text-success' };
+  const colors: Record<string, string> = {
+    Gmail: 'bg-destructive/10 text-destructive',
+    Website: 'bg-primary/10 text-primary',
+    WhatsApp: 'bg-success/10 text-success',
+    Phone: 'bg-warning/10 text-warning',
+  };
   return <span className={`${colors[source] ?? 'bg-muted text-muted-foreground'} text-xs font-medium px-2 py-0.5 rounded-full`}>{source}</span>;
 };
 
@@ -39,6 +44,8 @@ export default function Leads() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['leads'],
     queryFn: () => api.getLeads(),
+    retry: 2,
+    retryDelay: 1500,
   });
 
   const leads = data?.leads ?? [];
@@ -112,6 +119,7 @@ export default function Leads() {
           <option value="Gmail">Gmail</option>
           <option value="Website">Website</option>
           <option value="WhatsApp">WhatsApp</option>
+          <option value="Phone">Phone</option>
         </select>
       </div>
 
@@ -173,6 +181,13 @@ export default function Leads() {
                   </td>
                 </tr>
               ))}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={10} className="p-6 text-center text-muted-foreground">
+                    No leads found.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

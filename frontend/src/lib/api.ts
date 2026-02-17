@@ -1,10 +1,20 @@
 // ── Environment-based API client ──
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "https://ai-sales-rep-for-real-estate-pns1.onrender.com";
+export const API_BASE =
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  "https://ai-sales-rep-for-real-estate-pns1.onrender.com";
+
+export const formatSource = (source?: string) =>
+  source
+    ?.split(".")
+    ?.pop()
+    ?.replace(/_/g, " ")
+    ?.toLowerCase()
+    ?.replace(/\b\w/g, (c) => c.toUpperCase()) ?? "Unknown";
 
 /**
  * Generic fetch wrapper — every request goes through here.
- * - Prefixes paths with VITE_API_BASE_URL (never hits Lovable origin)
+ * - Prefixes paths with VITE_API_URL / VITE_API_BASE_URL (never hits Lovable origin)
  * - Sets Content-Type for JSON bodies
  * - credentials: "omit" (no cookies)
  * - Throws with status + body on non-2xx
@@ -13,7 +23,7 @@ export async function apiFetch<T>(
   path: string,
   options?: RequestInit
 ): Promise<T> {
-  const fullUrl = `${API_BASE_URL}${path}`;
+  const fullUrl = `${API_BASE}${path}`;
   const method = options?.method || "GET";
 
   console.log(`📡 API Request: ${method} ${fullUrl}`);
@@ -72,11 +82,13 @@ function normalizeLead(raw: any): Lead {
     name: raw.name ?? '',
     email: raw.email ?? '',
     phone: raw.phone ?? '',
-    source: (raw.source ?? '').replace('SourceChannelEnum.', ''),
+    source: formatSource(raw.source),
     status: raw.temperature ?? raw.status ?? 'cold',
     timeline: raw.timeline ?? '',
     budget: raw.budget_max ?? raw.budget_min ?? 0,
-    location: (raw.preferred_neighborhoods ?? []).join(', ') || '',
+    location: Array.isArray(raw.preferred_neighborhoods)
+      ? (raw.preferred_neighborhoods.join(', ') || '')
+      : (raw.preferred_neighborhoods ?? ''),
     createdAt: raw.stage_changed_at ?? raw.last_contact_at ?? '',
     score: raw.qualification_status === 'fully_qualified' ? 90 : raw.qualification_status === 'partially_qualified' ? 50 : 20,
     stage: raw.current_stage ?? 'new',

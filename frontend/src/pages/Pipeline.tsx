@@ -29,6 +29,8 @@ export default function Pipeline() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['leads'],
     queryFn: () => api.getLeads(),
+    retry: 2,
+    retryDelay: 1500,
   });
 
   const apiLeads = data?.leads ?? [];
