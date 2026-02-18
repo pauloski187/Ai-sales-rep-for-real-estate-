@@ -18,6 +18,13 @@ from backend.services.email_signature import generate_email_signature
 router = APIRouter()
 logger = logging.getLogger(__name__)
 DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
+DEFAULT_FOLLOW_UP_TYPE = "manual"
+
+try:
+    DEFAULT_FOLLOW_UP_TYPE = models.FollowUpType.MANUAL.value
+except Exception:
+    # Keep router importable even when follow-up enums are not present yet.
+    pass
 
 
 def _demo_only_enabled() -> bool:
@@ -46,7 +53,7 @@ def _rollback_if_needed(db: Session) -> None:
 
 class FollowUpCreateRequest(BaseModel):
     lead_id: int
-    follow_up_type: str = models.FollowUpType.MANUAL.value
+    follow_up_type: str = DEFAULT_FOLLOW_UP_TYPE
     days_delay: float = 0
 
 

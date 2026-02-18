@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from backend.database.models import AgentProfile
+from typing import Any
 
 
-def generate_email_signature(profile: AgentProfile | None) -> str:
+def generate_email_signature(profile: Any | None) -> str:
     """Generate lightweight HTML email signature from agent profile."""
     if profile is None:
         return "<p>Regards,<br>RealtyFlow AI</p>"
@@ -26,4 +26,3 @@ def generate_email_signature(profile: AgentProfile | None) -> str:
         lines.append(f"License: {license_number}")
 
     return "<p style='margin-top:16px'>" + "<br>".join(lines) + "</p>"
-

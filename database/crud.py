@@ -1,10 +1,19 @@
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.database.models import Appointment, AppointmentStatus, Conversation, Lead, LeadTemperature
+from backend.database.models import (
+    AgentProfile,
+    Appointment,
+    AppointmentStatus,
+    Conversation,
+    FollowUp,
+    FollowUpStatus,
+    Lead,
+    LeadTemperature,
+)
 
 
 def create_or_update_lead(db: Session, payload: dict) -> Lead:
@@ -117,8 +126,154 @@ def serialize_lead(lead: Lead) -> dict:
         "preferred_neighborhoods": neighborhoods,
         "lead_score": lead.lead_score,
         "temperature": lead.temperature.value if isinstance(lead.temperature, LeadTemperature) else str(lead.temperature),
+        "status": lead.status
+        or (lead.temperature.value if isinstance(lead.temperature, LeadTemperature) else str(lead.temperature)),
         "source": lead.source,
         "source_session_id": lead.source_session_id,
         "created_at": lead.created_at,
         "updated_at": lead.updated_at,
     }
+
+
+def get_agent_profile(db: Session) -> AgentProfile:
+    profile = db.query(AgentProfile).first()
+    if profile is None:
+        profile = AgentProfile(
+            full_name="RealtyFlow AI Agent",
+            title="Real Estate Agent",
+            ai_settings={
+                "response_style": "friendly",
+                "include_photo": True,
+                "include_social": True,
+                "include_license": True,
+                "response_timing": "immediate",
+                "language": "en",
+            },
+            notification_settings={
+                "hot_leads": True,
+                "appointments": True,
+                "all_inquiries": False,
+                "ai_failures": True,
+                "daily_summary": True,
+                "daily_summary_time": "18:00",
+            },
+        )
+        db.add(profile)
+        db.commit()
+        db.refresh(profile)
+    return profile
+
+
+def update_agent_profile(db: Session, updates: dict) -> AgentProfile:
+    profile = get_agent_profile(db)
+    for key, value in updates.items():
+        if hasattr(profile, key):
+            setattr(profile, key, value)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+def update_profile_photo(db: Session, photo_url: str) -> AgentProfile:
+    profile = get_agent_profile(db)
+    profile.photo_url = photo_url
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+def update_ai_settings(db: Session, settings: dict) -> AgentProfile:
+    profile = get_agent_profile(db)
+    current = profile.ai_settings or {}
+    current.update(settings)
+    profile.ai_settings = current
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+def update_notification_settings(db: Session, settings: dict) -> AgentProfile:
+    profile = get_agent_profile(db)
+    current = profile.notification_settings or {}
+    current.update(settings)
+    profile.notification_settings = current
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+def get_follow_ups(
+    db: Session,
+    *,
+    status: str = "pending",
+    overdue_only: bool = False,
+    due_today_only: bool = False,
+    limit: int = 100,
+) -> list[FollowUp]:
+    now = datetime.utcnow()
+    query = db.query(FollowUp).order_by(FollowUp.scheduled_at.asc())
+    if status:
+        query = query.filter(FollowUp.status == status)
+    if overdue_only:
+        query = query.filter(FollowUp.scheduled_at < now)
+    if due_today_only:
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_end = today_start + timedelta(days=1)
+        query = query.filter(FollowUp.scheduled_at >= today_start).filter(FollowUp.scheduled_at < today_end)
+    return query.limit(limit).all()
+
+
+def get_follow_up_stats(db: Session) -> dict:
+    now = datetime.utcnow()
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_end = today_start + timedelta(days=1)
+    week_end = today_start + timedelta(days=7)
+
+    pending = db.query(FollowUp).filter(FollowUp.status == FollowUpStatus.PENDING.value)
+
+    overdue = pending.filter(FollowUp.scheduled_at < now).count()
+    due_today = pending.filter(FollowUp.scheduled_at >= today_start).filter(FollowUp.scheduled_at < today_end).count()
+    upcoming = pending.filter(FollowUp.scheduled_at >= today_end).filter(FollowUp.scheduled_at < week_end).count()
+    total_pending = pending.count()
+    return {
+        "overdue": overdue,
+        "due_today": due_today,
+        "upcoming": upcoming,
+        "total_pending": total_pending,
+    }
+
+
+def get_follow_up_by_id(db: Session, follow_up_id: int) -> FollowUp | None:
+    return db.query(FollowUp).filter(FollowUp.id == follow_up_id).first()
+
+
+def mark_follow_up_complete(db: Session, follow_up_id: int) -> FollowUp | None:
+    row = get_follow_up_by_id(db, follow_up_id)
+    if not row:
+        return None
+    row.status = FollowUpStatus.COMPLETED.value
+    row.sent_at = datetime.utcnow()
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def snooze_follow_up(db: Session, follow_up_id: int, days: int) -> FollowUp | None:
+    row = get_follow_up_by_id(db, follow_up_id)
+    if not row:
+        return None
+    row.scheduled_at = row.scheduled_at + timedelta(days=days)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def generate_follow_up_message(item: FollowUp, lead: Lead | None, profile: AgentProfile | None = None) -> str:
+    name = (lead.name or "there") if lead else "there"
+    sender = (profile.full_name or "RealtyFlow AI") if profile else "RealtyFlow AI"
+    return (
+        f"Hi {name},\n\n"
+        "Just checking in on your property inquiry. "
+        "Let me know if you want to book a showing or have any questions.\n\n"
+        f"Best,\n{sender}"
+    )
