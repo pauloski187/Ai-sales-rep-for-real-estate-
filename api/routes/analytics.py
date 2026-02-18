@@ -248,10 +248,18 @@ async def get_ai_activity(
 @router.get("/analytics/dashboard-stats", response_model=DashboardStats)
 async def get_dashboard_stats(db: Session = Depends(get_db)):
     """Return key dashboard KPIs using the active request DB session."""
-    total_leads = _lead_query(db).count()
-    hot_leads = _lead_query(db).filter(models.Lead.status == "hot").count()
-    warm_leads = _lead_query(db).filter(models.Lead.status == "warm").count()
-    cold_leads = _lead_query(db).filter(models.Lead.status == "cold").count()
+    try:
+        total_leads = _lead_query(db).count()
+        hot_leads = _lead_query(db).filter(models.Lead.status == "hot").count()
+        warm_leads = _lead_query(db).filter(models.Lead.status == "warm").count()
+        cold_leads = _lead_query(db).filter(models.Lead.status == "cold").count()
+    except Exception:
+        _rollback_if_needed(db)
+        logger.exception("Error computing lead dashboard stats; returning zeroed values")
+        total_leads = 0
+        hot_leads = 0
+        warm_leads = 0
+        cold_leads = 0
 
     new_leads_today = 0
     new_leads_week = 0
