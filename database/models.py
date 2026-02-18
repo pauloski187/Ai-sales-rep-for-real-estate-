@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.database.connection import Base
@@ -203,7 +203,7 @@ class AgentProfile(Base):
     twitter_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     facebook_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     bio: Mapped[str | None] = mapped_column(Text, nullable=True)
-    ai_settings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    notification_settings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    ai_settings: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notification_settings: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

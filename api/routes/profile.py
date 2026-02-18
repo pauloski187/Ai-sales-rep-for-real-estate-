@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
@@ -19,11 +20,51 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def _profile_payload(profile):
+    ai = profile.ai_settings
+    notif = profile.notification_settings
+    if isinstance(ai, str):
+        try:
+            ai = json.loads(ai)
+        except Exception:
+            ai = {}
+    if not isinstance(ai, dict):
+        ai = {}
+    if isinstance(notif, str):
+        try:
+            notif = json.loads(notif)
+        except Exception:
+            notif = {}
+    if not isinstance(notif, dict):
+        notif = {}
+    return {
+        "id": profile.id,
+        "full_name": profile.full_name,
+        "title": profile.title,
+        "license_number": profile.license_number,
+        "agency_name": profile.agency_name,
+        "photo_url": profile.photo_url,
+        "email": profile.email,
+        "phone": profile.phone,
+        "office_phone": profile.office_phone,
+        "whatsapp": profile.whatsapp,
+        "linkedin_url": profile.linkedin_url,
+        "instagram_url": profile.instagram_url,
+        "twitter_url": profile.twitter_url,
+        "facebook_url": profile.facebook_url,
+        "bio": profile.bio,
+        "ai_settings": ai,
+        "notification_settings": notif,
+        "created_at": profile.created_at,
+        "updated_at": profile.updated_at,
+    }
+
+
 @router.get("/profile", response_model=ProfileResponse)
 def get_profile(db: Session = Depends(get_db)):
     """Get agent profile (auto-creates default on first access)."""
     try:
-        return crud.get_agent_profile(db)
+        return _profile_payload(crud.get_agent_profile(db))
     except Exception as e:
         logger.error("Error fetching profile: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to fetch profile")
@@ -36,7 +77,7 @@ def update_profile(updates: ProfileUpdate, db: Session = Depends(get_db)):
         update_dict = updates.dict(exclude_unset=True)
         profile = crud.update_agent_profile(db, update_dict)
         logger.info("Profile updated: %s", sorted(update_dict.keys()))
-        return profile
+        return _profile_payload(profile)
     except Exception as e:
         logger.error("Error updating profile: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to update profile")
@@ -94,7 +135,15 @@ def update_ai_settings(settings: AISettingsUpdate, db: Session = Depends(get_db)
         settings_dict = settings.dict(exclude_unset=True)
         profile = crud.update_ai_settings(db, settings_dict)
         logger.info("AI settings updated: %s", settings_dict)
-        return {"ai_settings": profile.ai_settings}
+        ai = profile.ai_settings
+        if isinstance(ai, str):
+            try:
+                ai = json.loads(ai)
+            except Exception:
+                ai = {}
+        if not isinstance(ai, dict):
+            ai = {}
+        return {"ai_settings": ai}
     except Exception as e:
         logger.error("Error updating AI settings: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to update AI settings")
@@ -107,7 +156,15 @@ def update_notifications(settings: NotificationSettingsUpdate, db: Session = Dep
         settings_dict = settings.dict(exclude_unset=True)
         profile = crud.update_notification_settings(db, settings_dict)
         logger.info("Notification settings updated: %s", settings_dict)
-        return {"notification_settings": profile.notification_settings}
+        notif = profile.notification_settings
+        if isinstance(notif, str):
+            try:
+                notif = json.loads(notif)
+            except Exception:
+                notif = {}
+        if not isinstance(notif, dict):
+            notif = {}
+        return {"notification_settings": notif}
     except Exception as e:
         logger.error("Error updating notification settings: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to update notification settings")

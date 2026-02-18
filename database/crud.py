@@ -16,6 +16,23 @@ from backend.database.models import (
 )
 
 
+def _json_loads_dict(raw: object, fallback: dict) -> dict:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return dict(fallback)
+
+
+def _json_dumps(data: dict) -> str:
+    return json.dumps(data)
+
+
 def create_or_update_lead(db: Session, payload: dict) -> Lead:
     lead = None
     email = payload.get("email")
@@ -141,22 +158,22 @@ def get_agent_profile(db: Session) -> AgentProfile:
         profile = AgentProfile(
             full_name="RealtyFlow AI Agent",
             title="Real Estate Agent",
-            ai_settings={
+            ai_settings=_json_dumps({
                 "response_style": "friendly",
                 "include_photo": True,
                 "include_social": True,
                 "include_license": True,
                 "response_timing": "immediate",
                 "language": "en",
-            },
-            notification_settings={
+            }),
+            notification_settings=_json_dumps({
                 "hot_leads": True,
                 "appointments": True,
                 "all_inquiries": False,
                 "ai_failures": True,
                 "daily_summary": True,
                 "daily_summary_time": "18:00",
-            },
+            }),
         )
         db.add(profile)
         db.commit()
@@ -184,9 +201,19 @@ def update_profile_photo(db: Session, photo_url: str) -> AgentProfile:
 
 def update_ai_settings(db: Session, settings: dict) -> AgentProfile:
     profile = get_agent_profile(db)
-    current = profile.ai_settings or {}
+    current = _json_loads_dict(
+        profile.ai_settings,
+        {
+            "response_style": "friendly",
+            "include_photo": True,
+            "include_social": True,
+            "include_license": True,
+            "response_timing": "immediate",
+            "language": "en",
+        },
+    )
     current.update(settings)
-    profile.ai_settings = current
+    profile.ai_settings = _json_dumps(current)
     db.commit()
     db.refresh(profile)
     return profile
@@ -194,9 +221,19 @@ def update_ai_settings(db: Session, settings: dict) -> AgentProfile:
 
 def update_notification_settings(db: Session, settings: dict) -> AgentProfile:
     profile = get_agent_profile(db)
-    current = profile.notification_settings or {}
+    current = _json_loads_dict(
+        profile.notification_settings,
+        {
+            "hot_leads": True,
+            "appointments": True,
+            "all_inquiries": False,
+            "ai_failures": True,
+            "daily_summary": True,
+            "daily_summary_time": "18:00",
+        },
+    )
     current.update(settings)
-    profile.notification_settings = current
+    profile.notification_settings = _json_dumps(current)
     db.commit()
     db.refresh(profile)
     return profile
