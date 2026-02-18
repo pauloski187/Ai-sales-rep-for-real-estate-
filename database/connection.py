@@ -38,6 +38,15 @@ def _ensure_schema_compat() -> None:
     """
     required_columns = {
         "leads": [
+            ("budget_min", "INTEGER"),
+            ("budget_max", "INTEGER"),
+            ("timeline", "VARCHAR(64)"),
+            ("lead_score", "INTEGER DEFAULT 0"),
+            ("source", "VARCHAR(50) DEFAULT 'website'"),
+            ("source_session_id", "VARCHAR(255)"),
+            ("temperature", "VARCHAR(16)"),
+            ("created_at", "TIMESTAMP"),
+            ("updated_at", "TIMESTAMP"),
             ("pre_approved", "BOOLEAN"),
             ("preferred_neighborhoods", "TEXT"),
             ("bedrooms", "INTEGER"),
@@ -90,7 +99,7 @@ def _ensure_demo_seed_data() -> None:
         demo_tag = str(getattr(settings, "DEMO_DATA_TAG", "demo_usa_dayinlife_2026w07")).strip()
         target_count = int(str(getattr(settings, "DEMO_SEED_COUNT", "18")))
         with SessionLocal() as db:
-            existing = db.query(models.Lead).count()
+            existing = db.query(text("count(*)")).select_from(models.Lead).scalar() or 0
             if existing >= target_count:
                 return
 
