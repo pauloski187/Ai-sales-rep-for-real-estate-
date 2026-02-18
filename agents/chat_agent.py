@@ -33,7 +33,7 @@ class RealtyChatAgent:
     def _load_session_history(self, session_id: str) -> list:
         db = SessionLocal()
         try:
-            rows = crud.get_session_conversation(db, session_id=session_id, limit=500)
+            rows = crud.get_session_conversation(db, session_id=session_id, limit=None)
         finally:
             db.close()
 
@@ -232,7 +232,7 @@ class RealtyChatAgent:
                 result = await asyncio.wait_for(
                     self._agent.ainvoke(
                         {"messages": messages},
-                        config={"recursion_limit": 12, "max_iterations": self.max_iterations},
+                        config={"recursion_limit": self.max_iterations},
                     ),
                     timeout=self.agent_timeout_seconds,
                 )
@@ -255,16 +255,16 @@ class RealtyChatAgent:
 
                 if not reply or self._looks_like_tool_leak(reply):
                     reply = self._search_fallback_reply(session_id, message)
-            except Exception:
+            except (asyncio.TimeoutError, TimeoutError, Exception):
                 reply = "I apologize, I ran into an issue. Could you please repeat your last message?"
-
-        self.memory[session_id].append(HumanMessage(content=message))
-        self.memory[session_id].append(AIMessage(content=reply))
 
         db = SessionLocal()
         try:
             crud.create_conversation_message(db, session_id=session_id, role="assistant", message=reply, lead_id=lead_id)
         finally:
             db.close()
+
+        # Refresh memory from DB so future turns always use persisted conversation state.
+        self.memory[session_id] = self._load_session_history(session_id)
 
         return reply, lead_id
