@@ -145,10 +145,10 @@ def serialize_lead(lead: Lead) -> dict:
         "temperature": lead.temperature.value if isinstance(lead.temperature, LeadTemperature) else str(lead.temperature),
         "status": lead.status
         or (lead.temperature.value if isinstance(lead.temperature, LeadTemperature) else str(lead.temperature)),
-        "source": lead.source,
+        "source": lead.source or "website",
         "source_session_id": lead.source_session_id,
-        "created_at": lead.created_at,
-        "updated_at": lead.updated_at,
+        "created_at": lead.created_at or datetime.utcnow(),
+        "updated_at": lead.updated_at or lead.created_at or datetime.utcnow(),
     }
 
 

@@ -1,11 +1,11 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 
 class LeadBase(BaseModel):
     name: str | None = None
-    email: EmailStr | None = None
+    email: str | None = None
     phone: str | None = None
     budget_min: int | None = None
     budget_max: int | None = None

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -6,6 +8,7 @@ from backend.database.connection import get_db
 from backend.schemas.lead import LeadResponse
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/leads", response_model=list[LeadResponse])
@@ -15,7 +18,13 @@ def list_leads(
     db: Session = Depends(get_db),
 ):
     rows = crud.get_leads(db, skip=skip, limit=limit)
-    return [LeadResponse(**crud.serialize_lead(row)) for row in rows]
+    out: list[LeadResponse] = []
+    for row in rows:
+        try:
+            out.append(LeadResponse(**crud.serialize_lead(row)))
+        except Exception as exc:
+            logger.warning("Skipping invalid lead id=%s due to serialization error: %s", getattr(row, "id", None), exc)
+    return out
 
 
 @router.get("/leads/{lead_id}", response_model=LeadResponse)
@@ -23,4 +32,8 @@ def get_lead(lead_id: int, db: Session = Depends(get_db)):
     row = crud.get_lead(db, lead_id)
     if not row:
         raise HTTPException(status_code=404, detail="Lead not found")
-    return LeadResponse(**crud.serialize_lead(row))
+    try:
+        return LeadResponse(**crud.serialize_lead(row))
+    except Exception as exc:
+        logger.error("Lead %s failed serialization: %s", lead_id, exc)
+        raise HTTPException(status_code=500, detail="Lead data is invalid")
