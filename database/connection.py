@@ -36,6 +36,8 @@ def _ensure_schema_compat() -> None:
     """
     required_columns = {
         "leads": [
+            ("pre_approved", "BOOLEAN"),
+            ("preferred_neighborhoods", "TEXT"),
             ("bedrooms", "INTEGER"),
             ("must_have_features", "TEXT"),
             ("status", "VARCHAR(32)"),
@@ -49,6 +51,8 @@ def _ensure_schema_compat() -> None:
             ("next_follow_up_at", "TIMESTAMP"),
         ],
         "conversations": [
+            ("role", "VARCHAR(20)"),
+            ("message", "TEXT"),
             ("messages", "TEXT"),
             ("updated_at", "TIMESTAMP"),
         ],
