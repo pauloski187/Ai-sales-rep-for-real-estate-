@@ -30,7 +30,7 @@ def _demo_like_pattern() -> str:
 
 def _lead_query(db: Session):
     query = db.query(models.Lead)
-    if _demo_only_enabled():
+    if _demo_only_enabled() and hasattr(models.Lead, "source_identifier"):
         query = query.filter(models.Lead.source_identifier.like(_demo_like_pattern()))
     return query
 

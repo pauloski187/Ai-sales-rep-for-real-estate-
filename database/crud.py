@@ -65,7 +65,8 @@ def get_leads(db: Session, skip: int = 0, limit: int = 100) -> list[Lead]:
 
 
 def create_conversation_message(db: Session, session_id: str, role: str, message: str, lead_id: int | None = None) -> Conversation:
-    row = Conversation(session_id=session_id, role=role, message=message, lead_id=lead_id)
+    payload = [{"role": role, "content": message, "timestamp": datetime.utcnow().isoformat()}]
+    row = Conversation(session_id=session_id, messages=json.dumps(payload), lead_id=lead_id)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -116,20 +117,24 @@ def get_appointment(db: Session, appointment_id: int) -> Appointment | None:
 
 def lead_stats(db: Session) -> dict:
     total = db.query(func.count(Lead.id)).scalar() or 0
-    hot = db.query(func.count(Lead.id)).filter(Lead.temperature == LeadTemperature.HOT).scalar() or 0
-    warm = db.query(func.count(Lead.id)).filter(Lead.temperature == LeadTemperature.WARM).scalar() or 0
-    cold = db.query(func.count(Lead.id)).filter(Lead.temperature == LeadTemperature.COLD).scalar() or 0
+    hot = 0
+    warm = 0
+    cold = 0
     booked = db.query(func.count(Appointment.id)).filter(Appointment.status == AppointmentStatus.SCHEDULED).scalar() or 0
     return {"total_leads": total, "hot": hot, "warm": warm, "cold": cold, "scheduled_appointments": booked}
 
 
 def serialize_lead(lead: Lead) -> dict:
     neighborhoods = []
-    if lead.preferred_neighborhoods:
+    raw_neighborhoods = getattr(lead, "preferred_neighborhoods", None)
+    if raw_neighborhoods:
         try:
-            neighborhoods = json.loads(lead.preferred_neighborhoods)
+            neighborhoods = json.loads(raw_neighborhoods)
         except Exception:
-            neighborhoods = [lead.preferred_neighborhoods]
+            neighborhoods = [raw_neighborhoods]
+
+    raw_temperature = getattr(lead, "temperature", None)
+    temp_value = raw_temperature.value if hasattr(raw_temperature, "value") else str(raw_temperature or "cold")
 
     return {
         "id": lead.id,
@@ -139,12 +144,11 @@ def serialize_lead(lead: Lead) -> dict:
         "budget_min": lead.budget_min,
         "budget_max": lead.budget_max,
         "timeline": lead.timeline,
-        "pre_approved": lead.pre_approved,
+        "pre_approved": getattr(lead, "pre_approved", None),
         "preferred_neighborhoods": neighborhoods,
-        "lead_score": lead.lead_score,
-        "temperature": lead.temperature.value if isinstance(lead.temperature, LeadTemperature) else str(lead.temperature),
-        "status": lead.status
-        or (lead.temperature.value if isinstance(lead.temperature, LeadTemperature) else str(lead.temperature)),
+        "lead_score": int(getattr(lead, "lead_score", 0) or 0),
+        "temperature": temp_value,
+        "status": getattr(lead, "status", None) or temp_value,
         "source": lead.source or "website",
         "source_session_id": lead.source_session_id,
         "created_at": lead.created_at or datetime.utcnow(),

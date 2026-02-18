@@ -70,29 +70,25 @@ class Lead(Base):
 
     budget_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
     budget_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    bedrooms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     timeline: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    pre_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    preferred_neighborhoods: Mapped[str | None] = mapped_column(Text, nullable=True)
-    must_have_features: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    lead_score: Mapped[int] = mapped_column(Integer, default=0)
-    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    temperature: Mapped[LeadTemperature] = mapped_column(
-        SqlEnum(LeadTemperature, native_enum=False), default=LeadTemperature.COLD
-    )
-    qualification_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # bedrooms = mapped_column(Integer, nullable=True)  # Not in DB yet
+    # pre_approved = mapped_column(Boolean, nullable=True)  # Not in DB yet
+    # preferred_neighborhoods = mapped_column(Text, nullable=True)  # Not in DB yet
+    # must_have_features = mapped_column(Text, nullable=True)  # Not in DB yet
+    # lead_score = mapped_column(Integer, default=0)  # Not in DB yet
+    # status = mapped_column(String(32), nullable=True)  # Not in DB yet
+    # temperature = mapped_column(SqlEnum(LeadTemperature, native_enum=False), default=LeadTemperature.COLD)  # Not in DB yet
+    # qualification_status = mapped_column(String(64), nullable=True)  # Not in DB yet
 
     source: Mapped[str] = mapped_column(String(50), default="website")
-    source_channel: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    source_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     source_session_id: Mapped[str | None] = mapped_column(String(255), index=True, nullable=True)
-
-    current_stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    stage_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    next_follow_up_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # source_channel = mapped_column(String(32), nullable=True)  # Not in DB yet
+    # source_identifier = mapped_column(String(255), nullable=True, index=True)  # Not in DB yet
+    # current_stage = mapped_column(String(64), nullable=True)  # Not in DB yet
+    # notes = mapped_column(Text, nullable=True)  # Not in DB yet
+    # stage_changed_at = mapped_column(DateTime, nullable=True)  # Not in DB yet
+    # last_contact_at = mapped_column(DateTime, nullable=True)  # Not in DB yet
+    # next_follow_up_at = mapped_column(DateTime, nullable=True)  # Not in DB yet
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -109,9 +105,9 @@ class Conversation(Base):
     session_id: Mapped[str] = mapped_column(String(255), index=True)
     lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), nullable=True)
 
-    role: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    message: Mapped[str | None] = mapped_column(Text, nullable=True)
     messages: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # role: mapped column removed (not in DB yet)
+    # message: mapped column removed (not in DB yet)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
