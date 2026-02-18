@@ -1,7 +1,5 @@
 import re
 
-from backend.rag.vector_store import get_chroma_client
-
 
 def _extract_address(content: str | None, metadata: dict | None) -> str | None:
     meta = metadata or {}
@@ -40,7 +38,18 @@ def semantic_property_search(
     bedrooms: int | None = None,
     neighborhood: str | None = None,
 ) -> list[dict]:
-    collection = get_chroma_client()
+    try:
+        vector_store_module = __import__("backend.rag.vector_store", fromlist=["get_chroma_client"])
+        get_collection = getattr(vector_store_module, "get_chroma_client", None)
+        if not callable(get_collection):
+            return []
+        collection = get_collection()
+    except Exception:
+        return []
+
+    if collection is None:
+        return []
+
     normalized_neighborhood = neighborhood.strip().lower() if neighborhood else None
 
     out: list[dict] = []
