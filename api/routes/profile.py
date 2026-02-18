@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import logging
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
 from backend.database.connection import get_db
@@ -43,20 +43,39 @@ def update_profile(updates: ProfileUpdate, db: Session = Depends(get_db)):
 
 
 @router.post("/profile/photo")
-async def upload_photo(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    """Upload profile photo (stores as base64 data URL)."""
+async def upload_photo(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Upload profile photo from multipart file or JSON base64 data URL."""
     try:
-        contents = await file.read()
-        if not contents:
-            raise HTTPException(status_code=400, detail="Empty file")
+        photo_url: str
+        content_type = (request.headers.get("content-type") or "").lower()
 
-        content_type = (file.content_type or "image/png").lower()
-        if not content_type.startswith("image/"):
-            raise HTTPException(status_code=400, detail="Only image uploads are supported")
+        if "multipart/form-data" in content_type:
+            form = await request.form()
+            file = form.get("file")
+            if not isinstance(file, UploadFile):
+                raise HTTPException(status_code=400, detail="Multipart upload must include a file field")
+            contents = await file.read()
+            if not contents:
+                raise HTTPException(status_code=400, detail="Empty file")
 
-        subtype = content_type.split("/", 1)[1] if "/" in content_type else "png"
-        base64_image = base64.b64encode(contents).decode("utf-8")
-        photo_url = f"data:image/{subtype};base64,{base64_image}"
+            file_content_type = (file.content_type or "image/png").lower()
+            if not file_content_type.startswith("image/"):
+                raise HTTPException(status_code=400, detail="Only image uploads are supported")
+
+            subtype = file_content_type.split("/", 1)[1] if "/" in file_content_type else "png"
+            base64_image = base64.b64encode(contents).decode("utf-8")
+            photo_url = f"data:image/{subtype};base64,{base64_image}"
+        else:
+            payload = await request.json()
+            raw = (payload or {}).get("photo")
+            if not raw or not isinstance(raw, str):
+                raise HTTPException(status_code=400, detail="Provide photo file or JSON {\"photo\": \"data:image/...\"}")
+            if not raw.startswith("data:image/"):
+                raise HTTPException(status_code=400, detail="photo must be an image data URL")
+            photo_url = raw
 
         crud.update_profile_photo(db, photo_url)
         logger.info("Profile photo uploaded successfully")
@@ -92,4 +111,3 @@ def update_notifications(settings: NotificationSettingsUpdate, db: Session = Dep
     except Exception as e:
         logger.error("Error updating notification settings: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to update notification settings")
-
