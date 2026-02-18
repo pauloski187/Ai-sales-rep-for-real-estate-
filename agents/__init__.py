@@ -1,10 +1,4 @@
-property_search_tool = None
+from .chat_agent import RealtyChatAgent
+from .tools import TOOLS
 
-try:
-    from .tools import property_search_tool  # type: ignore
-except Exception:
-    # Keep agents package importable in lightweight contexts (e.g. email monitor)
-    # where vector/RAG dependencies may not be installed.
-    property_search_tool = None
-
-__all__ = ["property_search_tool"]
+__all__ = ["RealtyChatAgent", "TOOLS"]

@@ -1,19 +1,21 @@
-from pydantic import BaseModel
 from datetime import datetime
 
-# Appointment schemas placeholder
+from pydantic import BaseModel, Field
+
 
 class AppointmentCreate(BaseModel):
     lead_id: int
+    property_address: str = Field(min_length=3, max_length=255)
+    scheduled_time: datetime
+    property_id: str | None = None
+
+
+class AppointmentResponse(BaseModel):
+    id: int
+    lead_id: int
     property_address: str
     scheduled_time: datetime
-    cal_booking_id: str
+    property_id: str | None
+    cal_booking_id: str | None
     status: str
-    reminder_24h_sent: bool = False
-    reminder_1h_sent: bool = False
-
-class AppointmentResponse(AppointmentCreate):
-    id: int
-
-    class Config:
-        orm_mode = True
+    created_at: datetime

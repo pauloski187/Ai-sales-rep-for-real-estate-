@@ -8,6 +8,7 @@ langchain-community
 langchain-core
 langchain-text-splitters
 chromadb
+sentence-transformers
 sqlalchemy
 psycopg2-binary
 pydantic[email]
@@ -25,3 +26,4 @@ google-api-python-client
 google-auth
 google-auth-httplib2
 google-auth-oauthlib
+pytest
