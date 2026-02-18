@@ -1,6 +1,6 @@
 import re
 
-from backend.rag.vector_store import get_property_collection
+from backend.rag.vector_store import get_chroma_client
 
 
 def _extract_address(content: str | None, metadata: dict | None) -> str | None:
@@ -40,39 +40,75 @@ def semantic_property_search(
     bedrooms: int | None = None,
     neighborhood: str | None = None,
 ) -> list[dict]:
-    collection = get_property_collection()
-    where: dict = {}
-
-    if min_price is not None:
-        where.setdefault("price", {})["$gte"] = float(min_price)
-    if max_price is not None:
-        where.setdefault("price", {})["$lte"] = float(max_price)
-    if bedrooms is not None:
-        where["bedrooms"] = int(bedrooms)
-
-    results = collection.query(query_texts=[query.strip() or "available properties"], n_results=k, where=where or None)
-
+    collection = get_chroma_client()
     normalized_neighborhood = neighborhood.strip().lower() if neighborhood else None
-    out: list[dict] = []
-    ids = results.get("ids", [[]])[0]
-    docs = results.get("documents", [[]])[0]
-    metas = results.get("metadatas", [[]])[0]
-    distances = results.get("distances", [[]])[0]
 
-    for idx, pid in enumerate(ids):
-        metadata = metas[idx] if idx < len(metas) and isinstance(metas[idx], dict) else {}
-        content = docs[idx] if idx < len(docs) else ""
+    out: list[dict] = []
+
+    if hasattr(collection, "query"):
+        where: dict = {}
+        if min_price is not None:
+            where.setdefault("price", {})["$gte"] = float(min_price)
+        if max_price is not None:
+            where.setdefault("price", {})["$lte"] = float(max_price)
+        if bedrooms is not None:
+            where["bedrooms"] = int(bedrooms)
+
+        results = collection.query(query_texts=[query.strip() or "available properties"], n_results=k, where=where or None)
+        ids = results.get("ids", [[]])[0]
+        docs = results.get("documents", [[]])[0]
+        metas = results.get("metadatas", [[]])[0]
+        distances = results.get("distances", [[]])[0]
+
+        for idx, pid in enumerate(ids):
+            metadata = metas[idx] if idx < len(metas) and isinstance(metas[idx], dict) else {}
+            content = docs[idx] if idx < len(docs) else ""
+            if normalized_neighborhood:
+                row_neighborhood = str(metadata.get("neighborhood") or metadata.get("location") or "").lower()
+                if normalized_neighborhood not in row_neighborhood:
+                    continue
+
+            features = _extract_features(content, metadata)
+            address = _extract_address(content, metadata)
+            out.append(
+                {
+                    "id": pid,
+                    "address": address,
+                    "price": metadata.get("price"),
+                    "beds": metadata.get("bedrooms"),
+                    "baths": metadata.get("bathrooms"),
+                    "features": features,
+                    "key_features": features,
+                    "content": content,
+                    "metadata": metadata,
+                    "distance": distances[idx] if idx < len(distances) else None,
+                }
+            )
+        return out
+
+    raw_results = collection.search(query.strip() or "available properties", max_results=k)
+    for item in raw_results:
+        metadata = item.get("metadata", {}) if isinstance(item, dict) else {}
+        content = item.get("content", "") if isinstance(item, dict) else ""
+
+        price = metadata.get("price")
+        beds = metadata.get("bedrooms")
+        if min_price is not None and price is not None and float(price) < float(min_price):
+            continue
+        if max_price is not None and price is not None and float(price) > float(max_price):
+            continue
+        if bedrooms is not None and beds is not None and int(beds) != int(bedrooms):
+            continue
         if normalized_neighborhood:
-            row_neighborhood = str(metadata.get("neighborhood") or metadata.get("location") or "").lower()
+            row_neighborhood = str(metadata.get("neighborhood") or metadata.get("address") or "").lower()
             if normalized_neighborhood not in row_neighborhood:
                 continue
 
         features = _extract_features(content, metadata)
         address = _extract_address(content, metadata)
-
         out.append(
             {
-                "id": pid,
+                "id": item.get("id") if isinstance(item, dict) else None,
                 "address": address,
                 "price": metadata.get("price"),
                 "beds": metadata.get("bedrooms"),
@@ -81,7 +117,8 @@ def semantic_property_search(
                 "key_features": features,
                 "content": content,
                 "metadata": metadata,
-                "distance": distances[idx] if idx < len(distances) else None,
+                "distance": None,
             }
         )
+
     return out
