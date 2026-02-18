@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.database import crud
@@ -14,7 +15,14 @@ def list_appointments(
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
-    rows = crud.get_appointments(db, skip=skip, limit=limit)
+    try:
+        rows = crud.get_appointments(db, skip=skip, limit=limit)
+    except SQLAlchemyError:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        return []
     out = []
     for row in rows:
         out.append(

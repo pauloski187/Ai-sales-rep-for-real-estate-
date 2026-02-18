@@ -28,7 +28,7 @@ except Exception:
 
 
 def _demo_only_enabled() -> bool:
-    return os.getenv("DEMO_ONLY_MODE", "true").strip().lower() in {"1", "true", "yes"}
+    return os.getenv("DEMO_ONLY_MODE", "false").strip().lower() in {"1", "true", "yes"}
 
 
 def _demo_tag() -> str:

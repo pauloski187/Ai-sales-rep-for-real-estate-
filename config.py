@@ -25,7 +25,12 @@ class Settings(BaseSettings):
     CAL_EVENT_TYPE_ID: int = 0
     CAL_TIMEZONE: str = "America/Chicago"
 
-    CORS_ORIGINS: List[str] = ["*"]
+    CORS_ORIGINS: List[str] = [
+        "https://realtyflow-frontend.onrender.com",
+        "http://localhost:5173",
+        "http://localhost:3000",
+        "*",
+    ]
 
 
 @lru_cache

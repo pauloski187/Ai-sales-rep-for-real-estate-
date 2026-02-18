@@ -19,7 +19,7 @@ DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
 
 
 def _demo_only_enabled() -> bool:
-    return os.getenv("DEMO_ONLY_MODE", "true").strip().lower() in {"1", "true", "yes"}
+    return os.getenv("DEMO_ONLY_MODE", "false").strip().lower() in {"1", "true", "yes"}
 
 
 def _demo_tag() -> str:
@@ -179,7 +179,7 @@ def get_conversations_list(
             return result
         except Exception as fallback_err:
             logger.error("Error listing conversations via legacy fallback: %s", fallback_err, exc_info=True)
-            raise HTTPException(status_code=500, detail="Error listing conversations")
+            return []
 
 
 @router.get("/conversations/{lead_id}", response_model=ConversationThreadResponse)
@@ -276,7 +276,10 @@ def get_conversation_thread(lead_id: int, db: Session = Depends(get_db)):
                 fallback_err,
                 exc_info=True,
             )
-            raise HTTPException(status_code=500, detail="Error retrieving conversation")
+            return ConversationThreadResponse(
+                lead=LeadInfo(id=lead.id, name=getattr(lead, "name", None), email=getattr(lead, "email", None)),
+                messages=[],
+            )
 
 
 # -------------------------------------
