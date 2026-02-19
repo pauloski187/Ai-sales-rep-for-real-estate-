@@ -38,6 +38,14 @@ def list_leads(
             db.rollback()
         except Exception:
             pass
+        try:
+            fallback_rows = crud.get_leads_schema_safe(db, skip=skip, limit=limit, demo_only=demo_only)
+            return [LeadResponse(**item) for item in fallback_rows]
+        except Exception as fallback_exc:
+            logger.exception("Leads fallback query failed: %s", fallback_exc)
+            return []
+    except Exception as exc:
+        logger.exception("Unexpected leads error: %s", exc)
         return []
 
     out: list[LeadResponse] = []

@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
 
 from backend.database.models import (
@@ -62,6 +62,97 @@ def get_lead(db: Session, lead_id: int) -> Lead | None:
 
 def get_leads(db: Session, skip: int = 0, limit: int = 100) -> list[Lead]:
     return db.query(Lead).order_by(Lead.created_at.desc()).offset(skip).limit(limit).all()
+
+
+def get_leads_schema_safe(
+    db: Session,
+    *,
+    skip: int = 0,
+    limit: int = 100,
+    demo_only: bool = True,
+) -> list[dict]:
+    """
+    Fallback path for deployments where ORM models and DB schema drift apart.
+    Builds a tolerant SELECT using only columns that exist in the live DB.
+    """
+    engine = db.get_bind()
+    inspector = inspect(engine)
+    table_names = set(inspector.get_table_names())
+    if "leads" not in table_names:
+        return []
+
+    columns = {col["name"] for col in inspector.get_columns("leads")}
+
+    def col_or_default(column: str, default_sql: str) -> str:
+        return f'"{column}"' if column in columns else default_sql
+
+    where_sql = ""
+    params = {"limit": limit, "skip": skip}
+    if demo_only and "source_identifier" in columns:
+        where_sql = 'WHERE "source_identifier" LIKE :demo_pattern'
+        params["demo_pattern"] = "demo_usa_dayinlife_%"
+
+    order_expr = '"created_at" DESC' if "created_at" in columns else '"id" DESC'
+    stmt = text(
+        f"""
+        SELECT
+            "id",
+            {col_or_default("name", "NULL")} AS "name",
+            {col_or_default("email", "NULL")} AS "email",
+            {col_or_default("phone", "NULL")} AS "phone",
+            {col_or_default("budget_min", "NULL")} AS "budget_min",
+            {col_or_default("budget_max", "NULL")} AS "budget_max",
+            {col_or_default("timeline", "NULL")} AS "timeline",
+            {col_or_default("pre_approved", "NULL")} AS "pre_approved",
+            {col_or_default("preferred_neighborhoods", "NULL")} AS "preferred_neighborhoods",
+            {col_or_default("lead_score", "0")} AS "lead_score",
+            {col_or_default("temperature", "'cold'")} AS "temperature",
+            {col_or_default("status", "NULL")} AS "status",
+            {col_or_default("source", "'website'")} AS "source",
+            {col_or_default("source_session_id", "NULL")} AS "source_session_id",
+            {col_or_default("created_at", "CURRENT_TIMESTAMP")} AS "created_at",
+            {col_or_default("updated_at", "CURRENT_TIMESTAMP")} AS "updated_at"
+        FROM "leads"
+        {where_sql}
+        ORDER BY {order_expr}
+        LIMIT :limit
+        OFFSET :skip
+        """
+    )
+
+    rows = db.execute(stmt, params).mappings().all()
+    output: list[dict] = []
+    for row in rows:
+        raw_neighborhoods = row.get("preferred_neighborhoods")
+        neighborhoods: list[str] = []
+        if raw_neighborhoods:
+            try:
+                parsed = json.loads(raw_neighborhoods)
+                neighborhoods = parsed if isinstance(parsed, list) else [str(raw_neighborhoods)]
+            except Exception:
+                neighborhoods = [str(raw_neighborhoods)]
+
+        output.append(
+            {
+                "id": int(row["id"]),
+                "name": row.get("name"),
+                "email": row.get("email"),
+                "phone": row.get("phone"),
+                "budget_min": row.get("budget_min"),
+                "budget_max": row.get("budget_max"),
+                "timeline": row.get("timeline"),
+                "pre_approved": row.get("pre_approved"),
+                "preferred_neighborhoods": neighborhoods,
+                "lead_score": int(row.get("lead_score") or 0),
+                "temperature": str(row.get("temperature") or "cold"),
+                "status": row.get("status") or str(row.get("temperature") or "cold"),
+                "source": str(row.get("source") or "website"),
+                "source_session_id": row.get("source_session_id"),
+                "created_at": row.get("created_at") or datetime.utcnow(),
+                "updated_at": row.get("updated_at") or row.get("created_at") or datetime.utcnow(),
+            }
+        )
+    return output
 
 
 def create_conversation_message(db: Session, session_id: str, role: str, message: str, lead_id: int | None = None) -> Conversation:
