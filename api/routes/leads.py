@@ -22,14 +22,11 @@ def list_leads(
 ):
     try:
         if demo_only:
-            rows = (
-                db.query(models.Lead)
-                .filter(models.Lead.source_identifier.like("demo_usa_dayinlife_%"))
-                .order_by(models.Lead.created_at.desc())
-                .offset(skip)
-                .limit(limit)
-                .all()
-            )
+            demo_source_column = getattr(models.Lead, "source_identifier", None)
+            query = db.query(models.Lead)
+            if demo_source_column is not None:
+                query = query.filter(demo_source_column.like("demo_usa_dayinlife_%"))
+            rows = query.order_by(models.Lead.created_at.desc()).offset(skip).limit(limit).all()
         else:
             rows = crud.get_leads(db, skip=skip, limit=limit)
     except SQLAlchemyError as exc:
