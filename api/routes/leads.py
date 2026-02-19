@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import crud
 from backend.database.connection import get_db
+from backend.database import models
 from backend.schemas.lead import LeadResponse
 
 router = APIRouter()
@@ -16,12 +17,23 @@ logger = logging.getLogger(__name__)
 def list_leads(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
+    demo_only: bool = Query(default=True),
     db: Session = Depends(get_db),
 ):
     try:
-        rows = crud.get_leads(db, skip=skip, limit=limit)
+        if demo_only:
+            rows = (
+                db.query(models.Lead)
+                .filter(models.Lead.source_identifier.like("demo_usa_dayinlife_%"))
+                .order_by(models.Lead.created_at.desc())
+                .offset(skip)
+                .limit(limit)
+                .all()
+            )
+        else:
+            rows = crud.get_leads(db, skip=skip, limit=limit)
     except SQLAlchemyError as exc:
-        logger.exception("Leads query failed, returning empty list: %s", exc)
+        logger.exception("Leads query failed: %s", exc)
         try:
             db.rollback()
         except Exception:
@@ -39,15 +51,7 @@ def list_leads(
 
 @router.get("/leads/{lead_id}", response_model=LeadResponse)
 def get_lead(lead_id: int, db: Session = Depends(get_db)):
-    try:
-        row = crud.get_lead(db, lead_id)
-    except SQLAlchemyError as exc:
-        logger.exception("Lead %s query failed: %s", lead_id, exc)
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        raise HTTPException(status_code=500, detail="Failed to query lead")
+    row = crud.get_lead(db, lead_id)
     if not row:
         raise HTTPException(status_code=404, detail="Lead not found")
     try:
