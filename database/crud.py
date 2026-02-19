@@ -184,13 +184,16 @@ def create_appointment(
     cal_booking_id: str | None = None,
     status: AppointmentStatus = AppointmentStatus.SCHEDULED,
 ) -> Appointment:
+    status_value = status.value if hasattr(status, "value") else str(status)
+    if status_value.lower() == "scheduled":
+        status_value = "SCHEDULED"
     item = Appointment(
         lead_id=lead_id,
         property_address=property_address,
         scheduled_time=scheduled_time,
         property_id=property_id,
         cal_booking_id=cal_booking_id,
-        status=status,
+        status=status_value,
     )
     db.add(item)
     db.commit()
@@ -208,10 +211,15 @@ def get_appointment(db: Session, appointment_id: int) -> Appointment | None:
 
 def lead_stats(db: Session) -> dict:
     total = db.query(func.count(Lead.id)).scalar() or 0
-    hot = 0
-    warm = 0
-    cold = 0
-    booked = db.query(func.count(Appointment.id)).filter(Appointment.status == AppointmentStatus.SCHEDULED).scalar() or 0
+    hot = db.query(func.count(Lead.id)).filter(Lead.temperature == LeadTemperature.HOT).scalar() or 0
+    warm = db.query(func.count(Lead.id)).filter(Lead.temperature == LeadTemperature.WARM).scalar() or 0
+    cold = db.query(func.count(Lead.id)).filter(Lead.temperature == LeadTemperature.COLD).scalar() or 0
+    booked = (
+        db.query(func.count(Appointment.id))
+        .filter((Appointment.status == "SCHEDULED") | (Appointment.status == AppointmentStatus.SCHEDULED))
+        .scalar()
+        or 0
+    )
     return {"total_leads": total, "hot": hot, "warm": warm, "cold": cold, "scheduled_appointments": booked}
 
 

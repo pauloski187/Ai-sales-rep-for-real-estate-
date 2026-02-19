@@ -29,10 +29,7 @@ def _demo_like_pattern() -> str:
 
 
 def _lead_query(db: Session):
-    query = db.query(models.Lead)
-    if _demo_only_enabled() and hasattr(models.Lead, "source_identifier"):
-        query = query.filter(models.Lead.source_identifier.like(_demo_like_pattern()))
-    return query
+    return db.query(models.Lead)
 
 
 def _rollback_if_needed(db: Session) -> None:
@@ -152,7 +149,6 @@ async def get_ai_activity(
                     "title": "New lead captured",
                     "description": (
                         f"{lead.name or 'Anonymous'} - "
-                        f"{lead.bedrooms if lead.bedrooms is not None else 'Any'} bed, "
                         f"${lead.budget_max if lead.budget_max is not None else 'Any budget'}"
                     ),
                     "status": "completed",
@@ -161,12 +157,12 @@ async def get_ai_activity(
             )
             activity_id += 1
 
-            if getattr(lead, "status", None) in ["hot", "warm"]:
+            if getattr(lead, "temperature", None) in ["hot", "warm"]:
                 activities.append(
                     {
                         "id": activity_id,
                         "type": "lead_qualified",
-                        "title": f"Lead qualified as {str(lead.status).upper()}",
+                        "title": f"Lead qualified as {str(lead.temperature).upper()}",
                         "description": f"{lead.name or 'Lead'} - {lead.timeline or 'Timeline unknown'}",
                         "status": "completed",
                         "timestamp": ts,
@@ -185,10 +181,6 @@ async def get_ai_activity(
             .join(models.Lead, models.Appointment.lead_id == models.Lead.id)
             .order_by(desc(models.Appointment.scheduled_time))
         )
-        if _demo_only_enabled():
-            recent_appointments = recent_appointments.filter(
-                models.Lead.source_identifier.like(_demo_like_pattern())
-            )
         recent_appointments = recent_appointments.limit(limit).all()
 
         for appt in recent_appointments:
@@ -217,10 +209,6 @@ async def get_ai_activity(
             .join(models.Lead, models.Conversation.lead_id == models.Lead.id)
             .order_by(desc(models.Conversation.created_at))
         )
-        if _demo_only_enabled():
-            recent_conversations = recent_conversations.filter(
-                models.Lead.source_identifier.like(_demo_like_pattern())
-            )
         recent_conversations = recent_conversations.limit(5).all()
 
         for conv in recent_conversations:
@@ -250,9 +238,9 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
     """Return key dashboard KPIs using the active request DB session."""
     try:
         total_leads = _lead_query(db).count()
-        hot_leads = _lead_query(db).filter(models.Lead.status == "hot").count()
-        warm_leads = _lead_query(db).filter(models.Lead.status == "warm").count()
-        cold_leads = _lead_query(db).filter(models.Lead.status == "cold").count()
+        hot_leads = _lead_query(db).filter(models.Lead.temperature == "hot").count()
+        warm_leads = _lead_query(db).filter(models.Lead.temperature == "warm").count()
+        cold_leads = _lead_query(db).filter(models.Lead.temperature == "cold").count()
     except Exception:
         _rollback_if_needed(db)
         logger.exception("Error computing lead dashboard stats; returning zeroed values")
@@ -275,17 +263,9 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
         new_leads_week = _lead_query(db).filter(models.Lead.created_at >= week_start).count()
 
         total_appointments_q = db.query(func.count(models.Appointment.id)).select_from(models.Appointment)
-        if _demo_only_enabled():
-            total_appointments_q = total_appointments_q.join(
-                models.Lead, models.Appointment.lead_id == models.Lead.id
-            ).filter(models.Lead.source_identifier.like(_demo_like_pattern()))
         total_appointments = total_appointments_q.scalar() or 0
 
         upcoming_appointments_q = db.query(func.count(models.Appointment.id)).select_from(models.Appointment)
-        if _demo_only_enabled():
-            upcoming_appointments_q = upcoming_appointments_q.join(
-                models.Lead, models.Appointment.lead_id == models.Lead.id
-            ).filter(models.Lead.source_identifier.like(_demo_like_pattern()))
         upcoming_appointments = (
             upcoming_appointments_q.filter(models.Appointment.scheduled_time > datetime.utcnow())
             .filter(models.Appointment.status == "scheduled")
@@ -296,10 +276,6 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
         leads_with_appointments_q = db.query(models.Appointment.lead_id).filter(
             models.Appointment.lead_id.isnot(None)
         )
-        if _demo_only_enabled():
-            leads_with_appointments_q = leads_with_appointments_q.join(
-                models.Lead, models.Appointment.lead_id == models.Lead.id
-            ).filter(models.Lead.source_identifier.like(_demo_like_pattern()))
         leads_with_appointments = leads_with_appointments_q.distinct().count()
         conversion_rate = (leads_with_appointments / total_leads * 100) if total_leads > 0 else 0.0
     except Exception:
@@ -389,20 +365,12 @@ def performance_metrics(db: Session = Depends(get_db)):
             db.query(func.count(models.Appointment.id))
             .filter(models.Appointment.status == "completed")
         )
-        if _demo_only_enabled():
-            total_deals_closed = total_deals_closed.join(
-                models.Lead, models.Appointment.lead_id == models.Lead.id
-            ).filter(models.Lead.source_identifier.like(_demo_like_pattern()))
         total_deals_closed = (
             total_deals_closed.scalar()
             or 0
         )
 
         total_appointments_q = db.query(func.count(models.Appointment.id))
-        if _demo_only_enabled():
-            total_appointments_q = total_appointments_q.join(
-                models.Lead, models.Appointment.lead_id == models.Lead.id
-            ).filter(models.Lead.source_identifier.like(_demo_like_pattern()))
         total_appointments = total_appointments_q.scalar() or 0
 
         total_leads = _lead_query(db).with_entities(func.count(models.Lead.id)).scalar() or 0
