@@ -4,15 +4,23 @@ import httpx
 from dateutil import parser as date_parser
 
 from backend.config import get_settings
+from backend.utils.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 class CalendarService:
     def __init__(self):
         settings = get_settings()
-        self.api_key = settings.CAL_API_KEY
+        self.api_key = getattr(settings, "cal_api_key", None) or settings.CAL_API_KEY
         self.event_type_id = settings.CAL_EVENT_TYPE_ID
         self.timezone = settings.CAL_TIMEZONE
         self.base_url = "https://api.cal.com/v1"
+        logger.info("Cal.com API Key present: %s", bool(self.api_key))
+        logger.info(
+            "Cal.com API Key first 10 chars: %s",
+            self.api_key[:10] if self.api_key else "None",
+        )
 
     @property
     def enabled(self) -> bool:

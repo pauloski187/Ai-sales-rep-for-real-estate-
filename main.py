@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -23,8 +25,12 @@ app = FastAPI(title=settings.APP_NAME, version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=False,
+    allow_origins=[
+        "https://realtyflow-frontend.onrender.com",
+        "http://localhost:5173",
+        "http://localhost:3000",
+    ],
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -52,5 +58,5 @@ def root() -> dict:
 
 
 @app.get("/health")
-def health() -> dict:
-    return {"status": "healthy"}
+def health_check() -> dict:
+    return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
