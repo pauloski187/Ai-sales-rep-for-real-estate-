@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.database import crud
 from backend.database.connection import get_db
+from backend.database.models import Lead
 from backend.schemas.lead import LeadResponse
 
 router = APIRouter()
@@ -19,6 +20,11 @@ def list_leads(
     demo_only: bool = Query(default=True),
     db: Session = Depends(get_db),
 ):
+    total_leads = db.query(Lead).count()
+    first_three = [lead.name for lead in db.query(Lead).limit(3).all()]
+    logger.info(f"Total leads in DB: {total_leads}")
+    logger.info(f"First 3 leads: {first_three}")
+
     try:
         rows = crud.get_leads(db, skip=skip, limit=limit)
     except SQLAlchemyError as exc:

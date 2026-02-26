@@ -1,5 +1,5 @@
 from collections.abc import Generator
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 
 from sqlalchemy import create_engine, inspect, text
@@ -30,7 +30,7 @@ DEMO_LEAD_TEMPLATES = [
     ("Mia Foster", "mia.foster@example.com", "555-101-1013", "warm"),
     ("Ethan Ross", "ethan.ross@example.com", "555-101-1014", "hot"),
     ("Charlotte Diaz", "charlotte.diaz@example.com", "555-101-1015", "cold"),
-    ("Logan Ward", "logan.ward@example.com", "555-101-1016", "warm"),
+    ("Logan Ward", "logan.ward@example.com", "555-101-1016", "cold"),
     ("Amelia Cox", "amelia.cox@example.com", "555-101-1017", "hot"),
     ("Henry Bell", "henry.bell@example.com", "555-101-1018", "warm"),
 ]
@@ -47,9 +47,24 @@ def get_db() -> Generator[Session, None, None]:
 def init_db() -> None:
     from backend.database import models  # noqa: F401
 
+    _log_db_connection_status()
     Base.metadata.create_all(bind=engine)
     _ensure_schema_compat()
     _ensure_demo_seed_data()
+
+
+def _log_db_connection_status() -> None:
+    safe_url = settings.DATABASE_URL
+    if "@" in safe_url:
+        safe_url = f"...@{safe_url.split('@', 1)[1]}"
+
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        LOGGER.info("Connected to database: %s", safe_url)
+    except Exception:
+        LOGGER.exception("Database connection check failed for %s", safe_url)
+        raise
 
 
 def _ensure_schema_compat() -> None:
@@ -88,6 +103,33 @@ def _ensure_schema_compat() -> None:
             ("messages", "TEXT"),
             ("updated_at", "TIMESTAMP"),
         ],
+        "appointments": [
+            ("property_id", "VARCHAR(64)"),
+            ("cal_booking_id", "VARCHAR(255)"),
+            ("status", "VARCHAR(32)"),
+            ("created_at", "TIMESTAMP"),
+        ],
+        "follow_ups": [
+            ("follow_up_type", "VARCHAR(64)"),
+            ("stage", "VARCHAR(64)"),
+            ("status", "VARCHAR(32)"),
+            ("scheduled_at", "TIMESTAMP"),
+            ("sent_at", "TIMESTAMP"),
+            ("message_template", "VARCHAR(128)"),
+            ("metadata_json", "TEXT"),
+            ("created_at", "TIMESTAMP"),
+            ("updated_at", "TIMESTAMP"),
+        ],
+        "conversation_messages": [
+            ("type", "VARCHAR(32)"),
+            ("channel", "VARCHAR(32)"),
+            ("direction", "VARCHAR(16)"),
+            ("sender", "VARCHAR(64)"),
+            ("subject", "VARCHAR(255)"),
+            ("content", "TEXT"),
+            ("metadata_json", "TEXT"),
+            ("created_at", "TIMESTAMP"),
+        ],
     }
 
     try:
@@ -119,29 +161,93 @@ def _ensure_demo_seed_data() -> None:
         demo_tag = str(getattr(settings, "DEMO_DATA_TAG", DEFAULT_DEMO_TAG)).strip()
         target_count = int(str(getattr(settings, "DEMO_SEED_COUNT", "18")))
         with SessionLocal() as db:
-            existing = db.query(text("count(*)")).select_from(models.Lead).scalar() or 0
-            if existing >= target_count:
-                return
+            # Keep demo data deterministic and polished for showcase environments.
+            demo_ids = [
+                row.id
+                for row in db.query(models.Lead.id)
+                .filter(models.Lead.source_identifier.like(f"{demo_tag}:%"))
+                .all()
+            ]
+            if demo_ids:
+                db.query(models.ConversationMessage).filter(models.ConversationMessage.lead_id.in_(demo_ids)).delete(
+                    synchronize_session=False
+                )
+                db.query(models.FollowUp).filter(models.FollowUp.lead_id.in_(demo_ids)).delete(synchronize_session=False)
+                db.query(models.Appointment).filter(models.Appointment.lead_id.in_(demo_ids)).delete(
+                    synchronize_session=False
+                )
+                db.query(models.AIAction).filter(models.AIAction.lead_id.in_(demo_ids)).delete(synchronize_session=False)
+                db.query(models.Conversation).filter(models.Conversation.lead_id.in_(demo_ids)).delete(
+                    synchronize_session=False
+                )
+                db.query(models.Lead).filter(models.Lead.id.in_(demo_ids)).delete(synchronize_session=False)
 
-            for idx, (name, email, phone, status) in enumerate(DEMO_LEAD_TEMPLATES[: max(target_count - existing, 0)], start=1):
+            templates = DEMO_LEAD_TEMPLATES[:target_count]
+            for idx, (name, email, phone, status) in enumerate(templates, start=1):
+                temp_enum = models.LeadTemperature(status)
+                if status == "hot":
+                    lead_score = 88
+                    qualification = "fully_qualified"
+                    stage = "viewing_scheduled"
+                    pre_approved = True
+                elif status == "warm":
+                    lead_score = 66
+                    qualification = "partially_qualified"
+                    stage = "contacted"
+                    pre_approved = True
+                else:
+                    lead_score = 42
+                    qualification = "unqualified"
+                    stage = "new_inquiry"
+                    pre_approved = False
+
+                created_at = datetime.utcnow() - timedelta(days=idx // 3, hours=idx)
                 db.add(
                     models.Lead(
                         name=name,
                         email=email,
                         phone=phone,
-                        budget_min=250000,
-                        budget_max=650000,
-                        timeline="30-60 days",
+                        budget_min=250000 + (idx * 10000),
+                        budget_max=500000 + (idx * 15000),
+                        bedrooms=2 + (idx % 3),
+                        timeline="30-60 days" if status != "cold" else "3-6 months",
+                        pre_approved=pre_approved,
+                        preferred_neighborhoods='["Austin", "Round Rock"]' if idx % 2 else '["Cedar Park", "Leander"]',
+                        must_have_features="Open kitchen, parking, near schools",
+                        lead_score=lead_score,
                         source="website",
                         source_channel="website",
                         source_identifier=f"{demo_tag}:{idx}",
                         status=status,
-                        current_stage="new",
+                        temperature=temp_enum,
+                        qualification_status=qualification,
+                        current_stage=stage,
                         notes="Auto-seeded demo lead",
-                        created_at=datetime.utcnow(),
-                        updated_at=datetime.utcnow(),
+                        created_at=created_at,
+                        updated_at=created_at,
                     )
                 )
             db.commit()
+
+            # Seed linked demo entities (appointments, conversations, follow-ups).
+            from backend.database.seed_demo_appointments import seed_demo_appointments
+            from backend.database.seed_demo_conversations import seed_demo_conversations
+            from backend.database.seed_demo_followups import seed_demo_followups
+
+            try:
+                seed_demo_appointments(db, demo_tag=demo_tag)
+            except Exception:
+                db.rollback()
+                LOGGER.exception("Demo appointment seed failed")
+            try:
+                seed_demo_conversations(db, demo_tag=demo_tag)
+            except Exception:
+                db.rollback()
+                LOGGER.exception("Demo conversation seed failed")
+            try:
+                seed_demo_followups(db, demo_tag=demo_tag)
+            except Exception:
+                db.rollback()
+                LOGGER.exception("Demo follow-up seed failed")
     except Exception:
         LOGGER.exception("Demo lead seed failed; continuing startup")
