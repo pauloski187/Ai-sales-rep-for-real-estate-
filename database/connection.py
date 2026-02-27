@@ -162,11 +162,26 @@ def _ensure_demo_seed_data() -> None:
         target_count = int(str(getattr(settings, "DEMO_SEED_COUNT", "18")))
         with SessionLocal() as db:
             # Keep demo data deterministic and polished for showcase environments.
+            source_identifier_col = getattr(models.Lead, "source_identifier", None)
+            source_channel_col = getattr(models.Lead, "source_channel", None)
+            notes_col = getattr(models.Lead, "notes", None)
+
+            if source_identifier_col is not None:
+                demo_filter = source_identifier_col.like(f"{demo_tag}:%")
+            elif source_channel_col is not None:
+                demo_filter = source_channel_col == demo_tag
+            elif notes_col is not None:
+                demo_filter = notes_col.like(f"%{demo_tag}%")
+            else:
+                LOGGER.warning("Skipping demo cleanup: no supported lead marker columns were found")
+                demo_filter = None
+
+            lead_id_query = db.query(models.Lead.id)
+            if demo_filter is not None:
+                lead_id_query = lead_id_query.filter(demo_filter)
             demo_ids = [
                 row.id
-                for row in db.query(models.Lead.id)
-                .filter(models.Lead.source_identifier.like(f"{demo_tag}:%"))
-                .all()
+                for row in lead_id_query.all()
             ]
             if demo_ids:
                 db.query(models.ConversationMessage).filter(models.ConversationMessage.lead_id.in_(demo_ids)).delete(
