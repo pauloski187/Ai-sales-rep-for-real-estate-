@@ -162,6 +162,11 @@ def _ensure_demo_seed_data() -> None:
         target_count = int(str(getattr(settings, "DEMO_SEED_COUNT", "18")))
         with SessionLocal() as db:
             # Keep demo data deterministic and polished for showcase environments.
+            lead_columns = {col.name for col in models.Lead.__table__.columns}
+            bedroom_key = next((k for k in ("bedrooms", "bedroom_count", "num_bedrooms", "bedrooms_needed") if k in lead_columns), None)
+            score_key = "lead_score" if "lead_score" in lead_columns else "qualification_score" if "qualification_score" in lead_columns else None
+            stage_key = "current_stage" if "current_stage" in lead_columns else "stage" if "stage" in lead_columns else None
+
             source_identifier_col = getattr(models.Lead, "source_identifier", None)
             source_channel_col = getattr(models.Lead, "source_channel", None)
             notes_col = getattr(models.Lead, "notes", None)
@@ -217,30 +222,35 @@ def _ensure_demo_seed_data() -> None:
                     pre_approved = False
 
                 created_at = datetime.utcnow() - timedelta(days=idx // 3, hours=idx)
+                lead_payload = {
+                    "name": name,
+                    "email": email,
+                    "phone": phone,
+                    "budget_min": 250000 + (idx * 10000),
+                    "budget_max": 500000 + (idx * 15000),
+                    "timeline": "30-60 days" if status != "cold" else "3-6 months",
+                    "pre_approved": pre_approved,
+                    "preferred_neighborhoods": '["Austin", "Round Rock"]' if idx % 2 else '["Cedar Park", "Leander"]',
+                    "must_have_features": "Open kitchen, parking, near schools",
+                    "source": "website",
+                    "source_channel": "website",
+                    "source_identifier": f"{demo_tag}:{idx}",
+                    "status": status,
+                    "temperature": temp_enum,
+                    "qualification_status": qualification,
+                    "notes": "Auto-seeded demo lead",
+                    "created_at": created_at,
+                    "updated_at": created_at,
+                }
+                if bedroom_key:
+                    lead_payload[bedroom_key] = 2 + (idx % 3)
+                if score_key:
+                    lead_payload[score_key] = lead_score
+                if stage_key:
+                    lead_payload[stage_key] = stage
+
                 db.add(
-                    models.Lead(
-                        name=name,
-                        email=email,
-                        phone=phone,
-                        budget_min=250000 + (idx * 10000),
-                        budget_max=500000 + (idx * 15000),
-                        bedrooms=2 + (idx % 3),
-                        timeline="30-60 days" if status != "cold" else "3-6 months",
-                        pre_approved=pre_approved,
-                        preferred_neighborhoods='["Austin", "Round Rock"]' if idx % 2 else '["Cedar Park", "Leander"]',
-                        must_have_features="Open kitchen, parking, near schools",
-                        lead_score=lead_score,
-                        source="website",
-                        source_channel="website",
-                        source_identifier=f"{demo_tag}:{idx}",
-                        status=status,
-                        temperature=temp_enum,
-                        qualification_status=qualification,
-                        current_stage=stage,
-                        notes="Auto-seeded demo lead",
-                        created_at=created_at,
-                        updated_at=created_at,
-                    )
+                    models.Lead(**{k: v for k, v in lead_payload.items() if k in lead_columns})
                 )
             db.commit()
 
