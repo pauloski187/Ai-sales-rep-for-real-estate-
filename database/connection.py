@@ -165,31 +165,60 @@ def _ensure_demo_seed_data() -> None:
             lead_columns = {col.name for col in models.Lead.__table__.columns}
             logger = LOGGER
             logger.info(f"Lead table columns: {[c.name for c in models.Lead.__table__.columns]}")
+            inspector = inspect(engine)
+            db_lead_columns = {col["name"] for col in inspector.get_columns("leads")}
+            LOGGER.info("Lead DB columns: %s", sorted(db_lead_columns))
             bedroom_key = next((k for k in ("bedrooms", "bedroom_count", "num_bedrooms", "bedrooms_needed") if k in lead_columns), None)
             score_key = "lead_score" if "lead_score" in lead_columns else "qualification_score" if "qualification_score" in lead_columns else None
             stage_key = "current_stage" if "current_stage" in lead_columns else "stage" if "stage" in lead_columns else None
+
+            source_identifier_db = "source_identifier" in db_lead_columns
+            source_channel_db = "source_channel" in db_lead_columns
+            notes_db = "notes" in db_lead_columns
 
             source_identifier_col = getattr(models.Lead, "source_identifier", None) if "source_identifier" in lead_columns else None
             source_channel_col = getattr(models.Lead, "source_channel", None) if "source_channel" in lead_columns else None
             notes_col = getattr(models.Lead, "notes", None) if "notes" in lead_columns else None
 
-            if source_identifier_col is not None:
-                demo_filter = source_identifier_col.like(f"{demo_tag}:%")
-            elif source_channel_col is not None:
-                demo_filter = source_channel_col == demo_tag
-            elif notes_col is not None:
-                demo_filter = notes_col.like(f"%{demo_tag}%")
+            if source_identifier_db:
+                if source_identifier_col is not None:
+                    demo_ids = [
+                        row.id
+                        for row in db.query(models.Lead.id).filter(source_identifier_col.like(f"{demo_tag}:%")).all()
+                    ]
+                else:
+                    rows = db.execute(
+                        text('SELECT id FROM leads WHERE source_identifier LIKE :pattern'),
+                        {"pattern": f"{demo_tag}:%"},
+                    ).all()
+                    demo_ids = [row[0] for row in rows]
+            elif source_channel_db:
+                if source_channel_col is not None:
+                    demo_ids = [
+                        row.id
+                        for row in db.query(models.Lead.id).filter(source_channel_col == demo_tag).all()
+                    ]
+                else:
+                    rows = db.execute(
+                        text('SELECT id FROM leads WHERE source_channel = :tag'),
+                        {"tag": demo_tag},
+                    ).all()
+                    demo_ids = [row[0] for row in rows]
+            elif notes_db:
+                if notes_col is not None:
+                    demo_ids = [
+                        row.id
+                        for row in db.query(models.Lead.id).filter(notes_col.like(f"%{demo_tag}%")).all()
+                    ]
+                else:
+                    rows = db.execute(
+                        text('SELECT id FROM leads WHERE notes LIKE :pattern'),
+                        {"pattern": f"%{demo_tag}%"},
+                    ).all()
+                    demo_ids = [row[0] for row in rows]
             else:
                 LOGGER.warning("Skipping demo cleanup: no supported lead marker columns were found")
-                demo_filter = None
-
-            lead_id_query = db.query(models.Lead.id)
-            if demo_filter is not None:
-                lead_id_query = lead_id_query.filter(demo_filter)
-            demo_ids = [
-                row.id
-                for row in lead_id_query.all()
-            ]
+                demo_ids = []
             if demo_ids:
                 db.query(models.ConversationMessage).filter(models.ConversationMessage.lead_id.in_(demo_ids)).delete(
                     synchronize_session=False
