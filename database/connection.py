@@ -159,17 +159,19 @@ def _ensure_demo_seed_data() -> None:
         from backend.database import models
 
         demo_tag = str(getattr(settings, "DEMO_DATA_TAG", DEFAULT_DEMO_TAG)).strip()
-        target_count = int(str(getattr(settings, "DEMO_SEED_COUNT", "18")))
+        target_count = len(DEMO_LEAD_TEMPLATES)
         with SessionLocal() as db:
             # Keep demo data deterministic and polished for showcase environments.
             lead_columns = {col.name for col in models.Lead.__table__.columns}
+            logger = LOGGER
+            logger.info(f"Lead table columns: {[c.name for c in models.Lead.__table__.columns]}")
             bedroom_key = next((k for k in ("bedrooms", "bedroom_count", "num_bedrooms", "bedrooms_needed") if k in lead_columns), None)
             score_key = "lead_score" if "lead_score" in lead_columns else "qualification_score" if "qualification_score" in lead_columns else None
             stage_key = "current_stage" if "current_stage" in lead_columns else "stage" if "stage" in lead_columns else None
 
-            source_identifier_col = getattr(models.Lead, "source_identifier", None)
-            source_channel_col = getattr(models.Lead, "source_channel", None)
-            notes_col = getattr(models.Lead, "notes", None)
+            source_identifier_col = getattr(models.Lead, "source_identifier", None) if "source_identifier" in lead_columns else None
+            source_channel_col = getattr(models.Lead, "source_channel", None) if "source_channel" in lead_columns else None
+            notes_col = getattr(models.Lead, "notes", None) if "notes" in lead_columns else None
 
             if source_identifier_col is not None:
                 demo_filter = source_identifier_col.like(f"{demo_tag}:%")
@@ -253,26 +255,5 @@ def _ensure_demo_seed_data() -> None:
                     models.Lead(**{k: v for k, v in lead_payload.items() if k in lead_columns})
                 )
             db.commit()
-
-            # Seed linked demo entities (appointments, conversations, follow-ups).
-            from backend.database.seed_demo_appointments import seed_demo_appointments
-            from backend.database.seed_demo_conversations import seed_demo_conversations
-            from backend.database.seed_demo_followups import seed_demo_followups
-
-            try:
-                seed_demo_appointments(db, demo_tag=demo_tag)
-            except Exception:
-                db.rollback()
-                LOGGER.exception("Demo appointment seed failed")
-            try:
-                seed_demo_conversations(db, demo_tag=demo_tag)
-            except Exception:
-                db.rollback()
-                LOGGER.exception("Demo conversation seed failed")
-            try:
-                seed_demo_followups(db, demo_tag=demo_tag)
-            except Exception:
-                db.rollback()
-                LOGGER.exception("Demo follow-up seed failed")
     except Exception:
         LOGGER.exception("Demo lead seed failed; continuing startup")
