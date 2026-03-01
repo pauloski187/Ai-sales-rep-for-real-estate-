@@ -81,7 +81,12 @@ class Lead(Base):
     qualification_score: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     temperature: Mapped[LeadTemperature] = mapped_column(
-        SqlEnum(LeadTemperature, native_enum=False), default=LeadTemperature.COLD
+        SqlEnum(
+            LeadTemperature,
+            native_enum=False,
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        default=LeadTemperature.COLD,
     )
     qualification_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
     missing_info: Mapped[dict | list | None] = mapped_column(JSON, nullable=True)
