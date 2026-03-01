@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import Boolean, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum as SqlEnum, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.database.connection import Base
@@ -70,25 +70,34 @@ class Lead(Base):
 
     budget_min: Mapped[int | None] = mapped_column(Integer, nullable=True)
     budget_max: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bedrooms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    bathrooms: Mapped[float | None] = mapped_column(Float, nullable=True)
     timeline: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # bedrooms = mapped_column(Integer, nullable=True)  # Not in DB yet
-    # pre_approved = mapped_column(Boolean, nullable=True)  # Not in DB yet
-    # preferred_neighborhoods = mapped_column(Text, nullable=True)  # Not in DB yet
-    # must_have_features = mapped_column(Text, nullable=True)  # Not in DB yet
-    # lead_score = mapped_column(Integer, default=0)  # Not in DB yet
-    # status = mapped_column(String(32), nullable=True)  # Not in DB yet
-    # temperature = mapped_column(SqlEnum(LeadTemperature, native_enum=False), default=LeadTemperature.COLD)  # Not in DB yet
-    # qualification_status = mapped_column(String(64), nullable=True)  # Not in DB yet
+    pre_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    preferred_neighborhoods: Mapped[str | None] = mapped_column(Text, nullable=True)
+    must_have_features: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    lead_score: Mapped[int] = mapped_column(Integer, default=0)
+    qualification_score: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    temperature: Mapped[LeadTemperature] = mapped_column(
+        SqlEnum(LeadTemperature, native_enum=False), default=LeadTemperature.COLD
+    )
+    qualification_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    missing_info: Mapped[dict | list | None] = mapped_column(JSON, nullable=True)
 
     source: Mapped[str] = mapped_column(String(50), default="website")
+    source_channel: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    source_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    is_real_estate_related: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=True)
+    classification_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_session_id: Mapped[str | None] = mapped_column(String(255), index=True, nullable=True)
-    # source_channel = mapped_column(String(32), nullable=True)  # Not in DB yet
-    # source_identifier = mapped_column(String(255), nullable=True, index=True)  # Not in DB yet
-    # current_stage = mapped_column(String(64), nullable=True)  # Not in DB yet
-    # notes = mapped_column(Text, nullable=True)  # Not in DB yet
-    # stage_changed_at = mapped_column(DateTime, nullable=True)  # Not in DB yet
-    # last_contact_at = mapped_column(DateTime, nullable=True)  # Not in DB yet
-    # next_follow_up_at = mapped_column(DateTime, nullable=True)  # Not in DB yet
+
+    current_stage: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    stage_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    next_follow_up_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
