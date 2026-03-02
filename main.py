@@ -56,5 +56,5 @@ def root() -> dict:
 
 
 @app.get("/health")
-def health_check() -> dict:
-    return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
+async def health_check():
+    return {"status": "alive", "timestamp": datetime.utcnow().isoformat()}
