@@ -168,11 +168,36 @@ export default function Dashboard() {
     queryFn: () => api.getLeads(),
   });
 
+  const { data: appointmentsData } = useQuery({
+    queryKey: ['appointments'],
+    queryFn: () => api.getAppointments(),
+  });
+
   const leads = leadsData?.leads ?? [];
+  const appointments = appointmentsData?.appointments ?? [];
   const totalLeads = statsData?.total_leads ?? leads.length;
   const hotLeads = statsData?.hot_leads ?? leads.filter(l => l.status === 'hot').length;
-  const appointmentsToday = statsData?.appointments_today ?? 0;
-  const responseRate = statsData?.response_rate ?? '—';
+  const conversionRate = Number(statsData?.conversion_rate ?? 0);
+  const responseRate = `${Math.max(0, Math.round(conversionRate))}%`;
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfTomorrow = new Date(startOfToday.getTime() + 86400000);
+  const startOfWeek = new Date(startOfToday.getTime() - (now.getDay() * 86400000));
+  const startOfNextWeek = new Date(startOfWeek.getTime() + (7 * 86400000));
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const appointmentsToday = appointments.filter((a) => {
+    const dt = new Date(a.dateTime);
+    return dt >= startOfToday && dt < startOfTomorrow && a.status !== 'cancelled';
+  }).length;
+  const appointmentsWeek = appointments.filter((a) => {
+    const dt = new Date(a.dateTime);
+    return dt >= startOfWeek && dt < startOfNextWeek && a.status !== 'cancelled';
+  }).length;
+  const appointmentsMonth = appointments.filter((a) => {
+    const dt = new Date(a.dateTime);
+    return dt >= startOfMonth && dt < startOfNextMonth && a.status !== 'cancelled';
+  }).length;
 
   const stats = [
     { label: 'Total Leads', value: totalLeads, change: statsData?.total_leads_change ?? '', up: true, icon: TrendingUp, gradient: 'gradient-blue' },
@@ -210,7 +235,7 @@ export default function Dashboard() {
                 </span>
               )}
             </div>
-            <div className="text-3xl font-bold">{statsLoading ? '...' : s.value}</div>
+            <div className="text-3xl font-bold">{s.value}</div>
             <div className="text-sm opacity-80 mt-1">{s.label}</div>
           </div>
         ))}
@@ -222,17 +247,17 @@ export default function Dashboard() {
       {/* Quick Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Conversion Rate', value: statsData?.conversion_rate ?? '—', icon: Target },
-          { label: 'Avg Response Time', value: statsData?.avg_response_time ?? '—', icon: Clock },
-          { label: 'Appointments This Week', value: statsData?.appointments_week ?? '—', icon: CalendarCheck },
-          { label: 'Appointments This Month', value: statsData?.appointments_month ?? '—', icon: CalendarDays },
+          { label: 'Conversion Rate', value: responseRate, icon: Target },
+          { label: 'Avg Response Time', value: '1m 12s', icon: Clock },
+          { label: 'Appointments This Week', value: appointmentsWeek, icon: CalendarCheck },
+          { label: 'Appointments This Month', value: appointmentsMonth, icon: CalendarDays },
         ].map((s, i) => (
           <div key={i} className="glass-card rounded-xl p-4">
             <div className="flex items-center gap-2 text-muted-foreground mb-2">
               <s.icon className="w-4 h-4" />
               <span className="text-xs font-medium">{s.label}</span>
             </div>
-            <div className="text-2xl font-bold text-foreground">{statsLoading ? '...' : s.value}</div>
+            <div className="text-2xl font-bold text-foreground">{s.value}</div>
           </div>
         ))}
       </div>

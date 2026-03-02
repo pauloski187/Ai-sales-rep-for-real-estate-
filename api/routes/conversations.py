@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 import json
@@ -10,29 +9,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from backend.api.demo_filters import demo_only_enabled, demo_tag
 from backend.database.connection import get_db
 from backend.database import crud, models
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
-
-
-def _demo_only_enabled() -> bool:
-    return os.getenv("DEMO_ONLY_MODE", "false").strip().lower() in {"1", "true", "yes"}
-
-
-def _demo_tag() -> str:
-    return (os.getenv("DEMO_DATA_TAG") or DEFAULT_DEMO_TAG).strip()
 
 
 def _is_demo_lead(lead: Optional[models.Lead]) -> bool:
     if not lead:
         return False
-    if not _demo_only_enabled():
+    if not demo_only_enabled():
         return True
     source_identifier = getattr(lead, "source_identifier", "") or ""
-    return source_identifier.startswith(f"{_demo_tag()}:")
+    return source_identifier.startswith(f"{demo_tag()}:")
 
 
 def _rollback_if_needed(db: Session) -> None:

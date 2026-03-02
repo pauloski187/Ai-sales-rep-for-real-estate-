@@ -1,31 +1,18 @@
 from datetime import datetime, timedelta
 from typing import Dict, List
 import logging
-import os
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
+from backend.api.demo_filters import apply_lead_demo_filter, should_filter_demo
 from backend.database import models
 from backend.database.connection import get_db
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
-
-
-def _demo_only_enabled() -> bool:
-    return os.getenv("DEMO_ONLY_MODE", "false").strip().lower() in {"1", "true", "yes"}
-
-
-def _demo_tag() -> str:
-    return (os.getenv("DEMO_DATA_TAG") or DEFAULT_DEMO_TAG).strip()
-
-
-def _demo_like_pattern() -> str:
-    return f"{_demo_tag()}:%"
 
 
 def _lead_query(db: Session):
@@ -88,6 +75,7 @@ class DashboardStats(BaseModel):
 @router.get("/lead-sources", response_model=LeadSourcesResponse)
 async def get_lead_sources(
     period: int = Query(30, ge=1, le=3650, description="Days to look back"),
+    demo_only: bool = Query(True, description="Return only demo-tagged data"),
     db: Session = Depends(get_db),
 ):
     """Return lead-source breakdown for charts.
@@ -97,7 +85,8 @@ async def get_lead_sources(
     """
     try:
         cutoff_date = datetime.utcnow() - timedelta(days=period)
-        total_leads = _lead_query(db).filter(models.Lead.created_at >= cutoff_date).count()
+        lead_query = apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only)
+        total_leads = lead_query.filter(models.Lead.created_at >= cutoff_date).count()
 
         sources = [
             {"name": "Website", "value": int(total_leads * 0.45), "percentage": 45.0},
@@ -121,6 +110,7 @@ async def get_lead_sources(
 @router.get("/ai-activity", response_model=AIActivityResponse)
 async def get_ai_activity(
     limit: int = Query(10, ge=1, le=200, description="Max activities to return"),
+    demo_only: bool = Query(True, description="Return only demo-tagged data"),
     db: Session = Depends(get_db),
 ):
     """Return recent cross-entity activity from leads, appointments, and conversations.
@@ -134,7 +124,7 @@ async def get_ai_activity(
     # Leads
     try:
         recent_leads = (
-            _lead_query(db)
+            apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only)
             .filter(models.Lead.created_at >= yesterday)
             .order_by(desc(models.Lead.created_at))
             .limit(limit)
@@ -181,6 +171,8 @@ async def get_ai_activity(
             .join(models.Lead, models.Appointment.lead_id == models.Lead.id)
             .order_by(desc(models.Appointment.scheduled_time))
         )
+        if should_filter_demo(demo_only):
+            recent_appointments = apply_lead_demo_filter(recent_appointments, models.Lead, demo_only)
         recent_appointments = recent_appointments.limit(limit).all()
 
         for appt in recent_appointments:
@@ -209,6 +201,8 @@ async def get_ai_activity(
             .join(models.Lead, models.Conversation.lead_id == models.Lead.id)
             .order_by(desc(models.Conversation.created_at))
         )
+        if should_filter_demo(demo_only):
+            recent_conversations = apply_lead_demo_filter(recent_conversations, models.Lead, demo_only)
         recent_conversations = recent_conversations.limit(5).all()
 
         for conv in recent_conversations:
@@ -234,13 +228,17 @@ async def get_ai_activity(
 
 
 @router.get("/analytics/dashboard-stats", response_model=DashboardStats)
-async def get_dashboard_stats(db: Session = Depends(get_db)):
+async def get_dashboard_stats(
+    demo_only: bool = Query(True, description="Return only demo-tagged data"),
+    db: Session = Depends(get_db),
+):
     """Return key dashboard KPIs using the active request DB session."""
     try:
-        total_leads = _lead_query(db).count()
-        hot_leads = _lead_query(db).filter(models.Lead.temperature == "hot").count()
-        warm_leads = _lead_query(db).filter(models.Lead.temperature == "warm").count()
-        cold_leads = _lead_query(db).filter(models.Lead.temperature == "cold").count()
+        lead_query = apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only)
+        total_leads = lead_query.count()
+        hot_leads = lead_query.filter(models.Lead.temperature == "hot").count()
+        warm_leads = lead_query.filter(models.Lead.temperature == "warm").count()
+        cold_leads = lead_query.filter(models.Lead.temperature == "cold").count()
     except Exception:
         _rollback_if_needed(db)
         logger.exception("Error computing lead dashboard stats; returning zeroed values")
@@ -257,15 +255,26 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
 
     try:
         today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-        new_leads_today = _lead_query(db).filter(models.Lead.created_at >= today_start).count()
+        lead_query = apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only)
+        new_leads_today = lead_query.filter(models.Lead.created_at >= today_start).count()
 
         week_start = datetime.utcnow() - timedelta(days=7)
-        new_leads_week = _lead_query(db).filter(models.Lead.created_at >= week_start).count()
+        new_leads_week = lead_query.filter(models.Lead.created_at >= week_start).count()
 
         total_appointments_q = db.query(func.count(models.Appointment.id)).select_from(models.Appointment)
+        if should_filter_demo(demo_only):
+            total_appointments_q = total_appointments_q.join(
+                models.Lead, models.Appointment.lead_id == models.Lead.id
+            )
+            total_appointments_q = apply_lead_demo_filter(total_appointments_q, models.Lead, demo_only)
         total_appointments = total_appointments_q.scalar() or 0
 
         upcoming_appointments_q = db.query(func.count(models.Appointment.id)).select_from(models.Appointment)
+        if should_filter_demo(demo_only):
+            upcoming_appointments_q = upcoming_appointments_q.join(
+                models.Lead, models.Appointment.lead_id == models.Lead.id
+            )
+            upcoming_appointments_q = apply_lead_demo_filter(upcoming_appointments_q, models.Lead, demo_only)
         upcoming_appointments = (
             upcoming_appointments_q.filter(models.Appointment.scheduled_time > datetime.utcnow())
             .filter(models.Appointment.status == "scheduled")
@@ -276,6 +285,11 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
         leads_with_appointments_q = db.query(models.Appointment.lead_id).filter(
             models.Appointment.lead_id.isnot(None)
         )
+        if should_filter_demo(demo_only):
+            leads_with_appointments_q = leads_with_appointments_q.join(
+                models.Lead, models.Appointment.lead_id == models.Lead.id
+            )
+            leads_with_appointments_q = apply_lead_demo_filter(leads_with_appointments_q, models.Lead, demo_only)
         leads_with_appointments = leads_with_appointments_q.distinct().count()
         conversion_rate = (leads_with_appointments / total_leads * 100) if total_leads > 0 else 0.0
     except Exception:
@@ -300,7 +314,8 @@ def leads_by_source(db: Session = Depends(get_db)):
     """Legacy compatibility endpoint retained for existing dashboard widgets."""
     try:
         results = (
-            _lead_query(db).with_entities(models.Lead.source_channel, func.count(models.Lead.id).label("count"))
+            apply_lead_demo_filter(_lead_query(db), models.Lead, True)
+            .with_entities(models.Lead.source_channel, func.count(models.Lead.id).label("count"))
             .group_by(models.Lead.source_channel)
             .order_by(desc(func.count(models.Lead.id)))
             .all()
@@ -329,6 +344,7 @@ def leads_by_source(db: Session = Depends(get_db)):
 def leads_trend(
     db: Session = Depends(get_db),
     days: int = Query(30, ge=1, le=365),
+    demo_only: bool = Query(True, description="Return only demo-tagged data"),
 ):
     """Legacy compatibility endpoint that returns daily lead counts over time."""
     try:
@@ -342,7 +358,7 @@ def leads_trend(
             day_end = day_start + timedelta(days=1)
 
             count = (
-                _lead_query(db).with_entities(func.count(models.Lead.id))
+                apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only).with_entities(func.count(models.Lead.id))
                 .filter(models.Lead.created_at >= day_start)
                 .filter(models.Lead.created_at < day_end)
                 .scalar()
@@ -358,26 +374,42 @@ def leads_trend(
 
 
 @router.get("/analytics/performance-metrics")
-def performance_metrics(db: Session = Depends(get_db)):
+def performance_metrics(
+    demo_only: bool = Query(True, description="Return only demo-tagged data"),
+    db: Session = Depends(get_db),
+):
     """Legacy compatibility endpoint for additional dashboard metrics."""
     try:
         total_deals_closed = (
             db.query(func.count(models.Appointment.id))
             .filter(models.Appointment.status == "completed")
         )
+        if should_filter_demo(demo_only):
+            total_deals_closed = total_deals_closed.join(models.Lead, models.Appointment.lead_id == models.Lead.id)
+            total_deals_closed = apply_lead_demo_filter(total_deals_closed, models.Lead, demo_only)
         total_deals_closed = (
             total_deals_closed.scalar()
             or 0
         )
 
         total_appointments_q = db.query(func.count(models.Appointment.id))
+        if should_filter_demo(demo_only):
+            total_appointments_q = total_appointments_q.join(models.Lead, models.Appointment.lead_id == models.Lead.id)
+            total_appointments_q = apply_lead_demo_filter(total_appointments_q, models.Lead, demo_only)
         total_appointments = total_appointments_q.scalar() or 0
 
-        total_leads = _lead_query(db).with_entities(func.count(models.Lead.id)).scalar() or 0
+        total_leads = (
+            apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only)
+            .with_entities(func.count(models.Lead.id))
+            .scalar()
+            or 0
+        )
         avg_booking_rate = float(total_appointments) / float(total_leads) if total_leads > 0 else 0.0
 
         features_counter: Dict[str, int] = {}
-        leads = _lead_query(db).filter(models.Lead.must_have_features.isnot(None)).all()
+        leads = apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only).filter(
+            models.Lead.must_have_features.isnot(None)
+        ).all()
         for lead in leads:
             parts = [
                 part.strip().lower()
@@ -388,7 +420,9 @@ def performance_metrics(db: Session = Depends(get_db)):
                 features_counter[part] = features_counter.get(part, 0) + 1
 
         neighborhood_counter: Dict[str, int] = {}
-        leads = _lead_query(db).filter(models.Lead.preferred_neighborhoods.isnot(None)).all()
+        leads = apply_lead_demo_filter(_lead_query(db), models.Lead, demo_only).filter(
+            models.Lead.preferred_neighborhoods.isnot(None)
+        ).all()
         for lead in leads:
             parts = [
                 part.strip().lower()

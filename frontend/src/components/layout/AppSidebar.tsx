@@ -6,7 +6,6 @@ import {
   Columns3,
   MessageCircle,
   CalendarDays,
-  PlayCircle,
   UserCircle,
   Settings,
   ChevronLeft,
@@ -23,7 +22,6 @@ const navItems = [
   { label: 'Conversations', icon: MessageCircle, path: '/conversations' },
   { label: 'Appointments', icon: CalendarDays, path: '/appointments' },
   { label: 'Follow-Ups', icon: Clock, path: '/follow-ups' },
-  { label: 'Demo', icon: PlayCircle, path: '/demo' },
   { label: 'Profile', icon: UserCircle, path: '/profile' },
   { label: 'Settings', icon: Settings, path: '/settings' },
 ];

@@ -13,6 +13,7 @@ class AppointmentCreate(BaseModel):
 class AppointmentResponse(BaseModel):
     id: int
     lead_id: int
+    lead_name: str | None = None
     property_address: str
     scheduled_time: datetime
     property_id: str | None

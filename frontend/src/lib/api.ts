@@ -77,25 +77,53 @@ export async function apiFetch<T>(
 
 // ── Normalize raw API lead to frontend Lead shape ──
 function normalizeLead(raw: any): Lead {
+  const rawStatus = String(raw.status ?? raw.temperature ?? "cold").toLowerCase();
+  const status = rawStatus === "hot" || rawStatus === "warm" || rawStatus === "cold" ? rawStatus : "cold";
   return {
     id: String(raw.id),
     name: raw.name ?? '',
     email: raw.email ?? '',
     phone: raw.phone ?? '',
     source: formatSource(raw.source),
-    status: raw.temperature ?? raw.status ?? 'cold',
+    status,
     timeline: raw.timeline ?? '',
     budget: raw.budget_max ?? raw.budget_min ?? 0,
     location: Array.isArray(raw.preferred_neighborhoods)
       ? (raw.preferred_neighborhoods.join(', ') || '')
       : (raw.preferred_neighborhoods ?? ''),
-    createdAt: raw.stage_changed_at ?? raw.last_contact_at ?? '',
+    createdAt: raw.created_at ?? raw.updated_at ?? raw.stage_changed_at ?? raw.last_contact_at ?? '',
     score: raw.qualification_status === 'fully_qualified' ? 90 : raw.qualification_status === 'partially_qualified' ? 50 : 20,
     stage: raw.current_stage ?? 'new',
     propertyInterest: raw.must_have_features ? String(raw.must_have_features) : '',
     bedrooms: raw.bedrooms ?? 0,
     notes: raw.notes ?? '',
     conversations: [],
+  };
+}
+
+function appendDemoOnlyQuery(path: string): string {
+  if (!path.includes("/api/leads")) return path;
+  if (/[?&]demo_only=/.test(path)) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}demo_only=true`;
+}
+
+function normalizeAppointment(raw: any): Appointment {
+  const rawStatus = String(raw.status ?? "pending").toLowerCase();
+  const status =
+    rawStatus === "scheduled"
+      ? "confirmed"
+      : rawStatus === "cancelled" || rawStatus === "completed"
+        ? rawStatus
+        : "pending";
+  return {
+    id: String(raw.id),
+    leadName: raw.lead_name ?? raw.leadName ?? `Lead #${raw.lead_id ?? "?"}`,
+    propertyAddress: raw.property_address ?? raw.propertyAddress ?? "Property Viewing",
+    dateTime: raw.scheduled_time ?? raw.dateTime ?? new Date().toISOString(),
+    status,
+    reminder24h: true,
+    reminder1h: true,
+    notes: raw.notes ?? "",
   };
 }
 
@@ -119,6 +147,7 @@ export const api = {
     if (filters?.status) params.set("status", filters.status);
     if (filters?.skip != null) params.set("skip", String(filters.skip));
     if (filters?.limit != null) params.set("limit", String(filters.limit));
+    params.set("demo_only", "true");
     const qs = params.toString();
     const raw = await apiFetch<any[]>(`/api/leads${qs ? `?${qs}` : ""}`);
     const arr = Array.isArray(raw) ? raw : (raw as any).leads ?? [];
@@ -150,17 +179,20 @@ export const api = {
 
   // Dashboard / Analytics
   getDashboardStats: () =>
-    apiFetch<any>("/api/analytics/dashboard-stats"),
+    apiFetch<any>("/api/analytics/dashboard-stats?demo_only=true"),
 
   getLeadSources: (period = 30) =>
-    apiFetch<any>(`/api/lead-sources?period=${period}`),
+    apiFetch<any>(`/api/lead-sources?period=${period}&demo_only=true`),
 
   getAiActivity: () =>
-    apiFetch<any>("/api/ai-activity"),
+    apiFetch<any>("/api/ai-activity?demo_only=true"),
 
   // Appointments
-  getAppointments: () =>
-    apiFetch<any>("/api/appointments"),
+  getAppointments: async (): Promise<{ appointments: Appointment[] }> => {
+    const raw = await apiFetch<any>("/api/appointments?demo_only=true");
+    const arr = Array.isArray(raw) ? raw : raw?.appointments ?? [];
+    return { appointments: arr.map(normalizeAppointment) };
+  },
 
   // Conversations
   getConversations: () =>
@@ -218,7 +250,8 @@ export const api = {
 
   // Legacy aliases
   getLeads: async (params?: string): Promise<{ leads: Lead[] }> => {
-    const raw = await apiFetch<any[]>(`/api/leads${params ? `?${params}` : ""}`);
+    const path = appendDemoOnlyQuery(`/api/leads${params ? `?${params}` : ""}`);
+    const raw = await apiFetch<any[]>(path);
     const arr = Array.isArray(raw) ? raw : (raw as any).leads ?? [];
     return { leads: arr.map(normalizeLead) };
   },

@@ -16,12 +16,20 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 from collections import Counter
 from datetime import datetime, timedelta
+from pathlib import Path
+import sys
 from typing import Dict, List, Tuple
 
-from sqlalchemy import MetaData, Table, func
+from sqlalchemy import MetaData, Table, func, inspect, text
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from backend.database.connection import SessionLocal
 from backend.database import models
 
@@ -30,6 +38,22 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message
 
 DEMO_TAG = "demo_usa_dayinlife_2026w07"
 DEMO_NOW = datetime(2026, 2, 17, 12, 0, 0)  # fixed "story now" for consistent demo output
+QUAL_FULLY = getattr(models, "QualificationStatus", None)
+QUAL_FULLY_VALUE = (
+    QUAL_FULLY.FULLY_QUALIFIED.value
+    if QUAL_FULLY is not None
+    else "fully_qualified"
+)
+QUAL_PARTIAL_VALUE = (
+    QUAL_FULLY.PARTIALLY_QUALIFIED.value
+    if QUAL_FULLY is not None
+    else "partially_qualified"
+)
+QUAL_UNQUAL_VALUE = (
+    QUAL_FULLY.UNQUALIFIED.value
+    if QUAL_FULLY is not None
+    else "unqualified"
+)
 
 
 def dt(y: int, m: int, d: int, hh: int = 0, mm: int = 0) -> datetime:
@@ -470,6 +494,42 @@ def validate_seed_data() -> None:
             raise ValueError(f"Unknown story_stage {item['story_stage']} for {item['key']}")
 
 
+def ensure_schema_compat(db) -> None:
+    required_lead_cols = {
+        "budget_min": "INTEGER",
+        "budget_max": "INTEGER",
+        "bedrooms": "INTEGER",
+        "bathrooms": "FLOAT",
+        "preferred_neighborhoods": "TEXT",
+        "timeline": "VARCHAR(64)",
+        "temperature": "VARCHAR(16)",
+        "qualification_score": "INTEGER",
+        "qualification_status": "VARCHAR(64)",
+        "missing_info": "JSON",
+        "source_channel": "VARCHAR(32)",
+        "source_identifier": "VARCHAR(255)",
+        "is_real_estate_related": "BOOLEAN",
+        "classification_notes": "TEXT",
+        "current_stage": "VARCHAR(64)",
+        "notes": "TEXT",
+        "stage_changed_at": "TIMESTAMP",
+        "last_contact_at": "TIMESTAMP",
+        "next_follow_up_at": "TIMESTAMP",
+        "created_at": "TIMESTAMP",
+        "updated_at": "TIMESTAMP",
+    }
+    inspector = inspect(db.bind)
+    lead_cols = {c["name"] for c in inspector.get_columns("leads")}
+    missing = [(name, kind) for name, kind in required_lead_cols.items() if name not in lead_cols]
+    if not missing:
+        return
+
+    with db.bind.begin() as conn:
+        for name, kind in missing:
+            conn.execute(text(f'ALTER TABLE "leads" ADD COLUMN "{name}" {kind}'))
+            LOGGER.info("Added missing column leads.%s", name)
+
+
 def reset_demo_rows(db) -> None:
     marker_like = f"{DEMO_TAG}:%"
     lead_ids = [
@@ -511,41 +571,48 @@ def upsert_demo_profile(db) -> None:
 
 
 def seed_leads(db) -> Dict[str, models.Lead]:
+    lead_columns = {col["name"] for col in inspect(db.bind).get_columns("leads")}
+
+    def add_if_present(payload: Dict[str, object], key: str, value: object) -> None:
+        if key in lead_columns:
+            payload[key] = value
+
     lead_map: Dict[str, models.Lead] = {}
     for idx, item in enumerate(LEADS_DATA, start=1):
-        lead = models.Lead(
-            name=item["name"],
-            email=item["email"],
-            phone=item["phone"],
-            budget_min=item["budget_min"],
-            budget_max=item["budget_max"],
-            bedrooms=item["bedrooms"],
-            bathrooms=item["bathrooms"],
-            preferred_neighborhoods=item["preferred_neighborhoods"],
-            timeline=item["timeline"],
-            status=item["temperature"],  # keep dashboard compatibility
-            temperature=item["temperature"],
-            qualification_score=item["qualification_score"],
-            qualification_status=(
-                models.QualificationStatus.FULLY_QUALIFIED.value
-                if item["qualification_score"] >= 85
-                else models.QualificationStatus.PARTIALLY_QUALIFIED.value
-                if item["qualification_score"] >= 60
-                else models.QualificationStatus.UNQUALIFIED.value
-            ),
-            missing_info=[],
-            current_stage=STORY_TO_DB_STAGE[item["story_stage"]],
-            stage_changed_at=item["last_contact_at"],
-            last_contact_at=item["last_contact_at"],
-            next_follow_up_at=None,
-            notes=f"[{DEMO_TAG}] story_stage={item['story_stage']} | {item['notes']}",
-            source_channel=item["source_channel"],
-            source_identifier=f"{DEMO_TAG}:{idx:02d}:{item['key']}",
-            is_real_estate_related=True,
-            classification_notes=f"demo_seed:{item['story_stage']}",
-            created_at=item["created_at"],
-            updated_at=item["last_contact_at"],
+        qualification_status = (
+            QUAL_FULLY_VALUE
+            if item["qualification_score"] >= 85
+            else QUAL_PARTIAL_VALUE
+            if item["qualification_score"] >= 60
+            else QUAL_UNQUAL_VALUE
         )
+        payload: Dict[str, object] = {}
+        add_if_present(payload, "name", item["name"])
+        add_if_present(payload, "email", item["email"])
+        add_if_present(payload, "phone", item["phone"])
+        add_if_present(payload, "budget_min", item["budget_min"])
+        add_if_present(payload, "budget_max", item["budget_max"])
+        add_if_present(payload, "bedrooms", item["bedrooms"])
+        add_if_present(payload, "bathrooms", item["bathrooms"])
+        add_if_present(payload, "preferred_neighborhoods", item["preferred_neighborhoods"])
+        add_if_present(payload, "timeline", item["timeline"])
+        add_if_present(payload, "status", item["temperature"])
+        add_if_present(payload, "temperature", item["temperature"])
+        add_if_present(payload, "qualification_score", item["qualification_score"])
+        add_if_present(payload, "qualification_status", qualification_status)
+        add_if_present(payload, "current_stage", STORY_TO_DB_STAGE[item["story_stage"]])
+        add_if_present(payload, "stage_changed_at", item["last_contact_at"])
+        add_if_present(payload, "last_contact_at", item["last_contact_at"])
+        add_if_present(payload, "next_follow_up_at", None)
+        add_if_present(payload, "notes", f"[{DEMO_TAG}] story_stage={item['story_stage']} | {item['notes']}")
+        add_if_present(payload, "source_channel", item["source_channel"])
+        add_if_present(payload, "source_identifier", f"{DEMO_TAG}:{idx:02d}:{item['key']}")
+        add_if_present(payload, "is_real_estate_related", True)
+        add_if_present(payload, "classification_notes", f"demo_seed:{item['story_stage']}")
+        add_if_present(payload, "created_at", item["created_at"])
+        add_if_present(payload, "updated_at", item["last_contact_at"])
+
+        lead = models.Lead(**payload)
         db.add(lead)
         db.flush()
         lead_map[item["key"]] = lead
@@ -578,12 +645,14 @@ def add_message(
         sender=sender,
         subject=subject,
         content=content,
-        metadata_json={
-            "demo_tag": DEMO_TAG,
-            "thread_id": thread_id,
-            "reply_to_message_id": reply_to_message_id,
-            "session_id": session_id,
-        },
+        metadata_json=json.dumps(
+            {
+                "demo_tag": DEMO_TAG,
+                "thread_id": thread_id,
+                "reply_to_message_id": reply_to_message_id,
+                "session_id": session_id,
+            }
+        ),
         created_at=created_at,
     )
     db.add(msg)
@@ -710,6 +779,7 @@ def seed_appointments(db, lead_map: Dict[str, models.Lead]) -> int:
     booking_col = next((c for c in ("cal_booking_id", "calendar_event_id", "booking_id") if c in columns), None)
     status_col = "status" if "status" in columns else None
     lead_col = "lead_id" if "lead_id" in columns else None
+    created_col = "created_at" if "created_at" in columns else None
 
     if not lead_col:
         LOGGER.warning("Appointments table has no lead_id column; skipping appointment seed.")
@@ -732,6 +802,8 @@ def seed_appointments(db, lead_map: Dict[str, models.Lead]) -> int:
             payload[booking_col] = f"{DEMO_TAG}-cal-{idx:03d}"
         if status_col:
             payload[status_col] = appt["status"]
+        if created_col:
+            payload[created_col] = appt["when"] - timedelta(hours=20)
         if "reminder_24h_sent" in columns:
             payload["reminder_24h_sent"] = False
         if "reminder_1h_sent" in columns:
@@ -767,7 +839,7 @@ def seed_followups(db, lead_map: Dict[str, models.Lead]) -> int:
             sent_at=item.get("sent_at"),
             status=item["status"],
             message_template=item["message_template"],
-            metadata_json={"demo_tag": DEMO_TAG, "story_stage": item["stage"]},
+            metadata_json=json.dumps({"demo_tag": DEMO_TAG, "story_stage": item["stage"]}),
             created_at=item["scheduled_at"] - timedelta(hours=6),
             updated_at=item["scheduled_at"] - timedelta(hours=3),
         )
@@ -933,7 +1005,9 @@ def main() -> None:
 
     validate_seed_data()
     db = SessionLocal()
+    db.expire_on_commit = False
     try:
+        ensure_schema_compat(db)
         if not args.no_reset:
             reset_demo_rows(db)
 

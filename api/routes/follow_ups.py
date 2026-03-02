@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from backend.api.demo_filters import demo_only_enabled, demo_tag
 from backend.database.connection import get_db
 from backend.database import crud, models
 from backend.services.follow_up_service import FollowUpService
@@ -17,7 +18,6 @@ from backend.services.email_signature import generate_email_signature
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
-DEFAULT_DEMO_TAG = "demo_usa_dayinlife_2026w07"
 DEFAULT_FOLLOW_UP_TYPE = "manual"
 
 try:
@@ -27,21 +27,13 @@ except Exception:
     pass
 
 
-def _demo_only_enabled() -> bool:
-    return os.getenv("DEMO_ONLY_MODE", "false").strip().lower() in {"1", "true", "yes"}
-
-
-def _demo_tag() -> str:
-    return (os.getenv("DEMO_DATA_TAG") or DEFAULT_DEMO_TAG).strip()
-
-
 def _is_demo_lead(lead: Optional[models.Lead]) -> bool:
     if not lead:
         return False
-    if not _demo_only_enabled():
+    if not demo_only_enabled():
         return True
     source_identifier = getattr(lead, "source_identifier", "") or ""
-    return source_identifier.startswith(f"{_demo_tag()}:")
+    return source_identifier.startswith(f"{demo_tag()}:")
 
 
 def _rollback_if_needed(db: Session) -> None:
@@ -123,7 +115,7 @@ def get_follow_ups_list(
             limit=limit,
         )
         now = datetime.utcnow()
-        if _demo_only_enabled():
+        if demo_only_enabled():
             rows = [item for item in rows if _is_demo_lead(getattr(item, "lead", None))]
         return [_to_follow_up_response(item, now) for item in rows]
     except Exception as e:
@@ -137,7 +129,7 @@ def get_stats(db: Session = Depends(get_db)):
     """Get follow-up statistics for dashboard widget."""
     try:
         stats = crud.get_follow_up_stats(db)
-        if not _demo_only_enabled():
+        if not demo_only_enabled():
             return stats
 
         # Recompute lightweight demo-only stats to avoid mixed-data widgets.

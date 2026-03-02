@@ -8,7 +8,6 @@ import Dashboard from "./pages/Dashboard";
 import Leads from "./pages/Leads";
 import Pipeline from "./pages/Pipeline";
 import Appointments from "./pages/Appointments";
-import Demo from "./pages/Demo";
 import Conversations from "./pages/Conversations";
 import Profile from "./pages/Profile";
 import FollowUps from "./pages/FollowUps";
@@ -45,7 +44,6 @@ const App = () => (
             />
             <Route path="/appointments" element={<Appointments />} />
             <Route path="/conversations" element={<Conversations />} />
-            <Route path="/demo" element={<Demo />} />
             <Route path="/follow-ups" element={<FollowUps />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/settings" element={<Settings />} />

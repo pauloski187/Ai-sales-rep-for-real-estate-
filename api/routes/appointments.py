@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from backend.api.demo_filters import apply_lead_demo_filter
 from backend.database import crud
 from backend.database.connection import get_db
+from backend.database.models import Appointment, Lead
 from backend.schemas.appointment import AppointmentCreate, AppointmentResponse
 
 router = APIRouter()
@@ -13,10 +15,14 @@ router = APIRouter()
 def list_appointments(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=500),
+    demo_only: bool = Query(default=True),
     db: Session = Depends(get_db),
 ):
     try:
-        rows = crud.get_appointments(db, skip=skip, limit=limit)
+        query = db.query(Appointment)
+        query = query.join(Lead, Appointment.lead_id == Lead.id)
+        query = apply_lead_demo_filter(query, Lead, demo_only)
+        rows = query.order_by(Appointment.scheduled_time.asc()).offset(skip).limit(limit).all()
     except SQLAlchemyError:
         try:
             db.rollback()
@@ -29,6 +35,7 @@ def list_appointments(
             AppointmentResponse(
                 id=row.id,
                 lead_id=row.lead_id,
+                lead_name=row.lead.name if getattr(row, "lead", None) else None,
                 property_address=row.property_address,
                 scheduled_time=row.scheduled_time,
                 property_id=row.property_id,
@@ -57,6 +64,7 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
     return AppointmentResponse(
         id=row.id,
         lead_id=row.lead_id,
+        lead_name=row.lead.name if getattr(row, "lead", None) else None,
         property_address=row.property_address,
         scheduled_time=row.scheduled_time,
         property_id=row.property_id,

@@ -43,8 +43,10 @@ interface ThreadData {
 
 // ── Helpers ──
 function relativeTime(dateStr: string) {
+  if (!dateStr) return '—';
   const now = Date.now();
   const then = new Date(dateStr).getTime();
+  if (Number.isNaN(then)) return '—';
   const diff = now - then;
   const mins = Math.floor(diff / 60000);
   if (mins < 1) return 'Just now';

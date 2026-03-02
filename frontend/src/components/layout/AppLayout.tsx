@@ -18,20 +18,45 @@ export default function AppLayout() {
   };
 
   useEffect(() => {
-    api.healthCheck()
-      .then((data) => {
-        const status = String(data.status).toLowerCase();
-        if (status === 'healthy' || status === 'success' || status === 'ok') {
-          setBackendStatus('connected');
-        } else {
-          setBackendStatus('disconnected');
-          setBackendError(`Unexpected status: ${data.status}`);
+    let cancelled = false;
+
+    const checkHealth = async () => {
+      const maxAttempts = 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const data = await api.healthCheck();
+          if (cancelled) return;
+
+          const status = String(data.status).toLowerCase();
+          if (status === 'healthy' || status === 'success' || status === 'ok') {
+            setBackendStatus('connected');
+            setBackendError(null);
+            return;
+          }
+
+          if (attempt === maxAttempts) {
+            setBackendStatus('disconnected');
+            setBackendError(`Unexpected status: ${data.status}`);
+            return;
+          }
+        } catch (err: any) {
+          if (cancelled) return;
+          if (attempt === maxAttempts) {
+            const message = String(err?.message || 'Network error');
+            setBackendStatus('disconnected');
+            setBackendError(message.replace(/^Request failed:\s*/i, ''));
+            return;
+          }
         }
-      })
-      .catch((err) => {
-        setBackendStatus('disconnected');
-        setBackendError(err.message);
-      });
+
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+      }
+    };
+
+    checkHealth();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (
@@ -65,7 +90,7 @@ export default function AppLayout() {
             )}
             {backendStatus === 'disconnected' && (
               <span className="flex items-center gap-1.5 text-destructive" title={backendError ?? ''}>
-                <WifiOff className="w-3.5 h-3.5" /> {backendError ? `Request failed: ${backendError}` : 'Disconnected'}
+                <WifiOff className="w-3.5 h-3.5" /> {backendError || 'Disconnected'}
               </span>
             )}
           </div>
