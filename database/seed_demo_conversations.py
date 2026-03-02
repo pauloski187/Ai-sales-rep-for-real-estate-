@@ -103,8 +103,6 @@ def seed_demo_conversations(db: Session, *, demo_tag: str = DEFAULT_DEMO_TAG) ->
             models.Conversation(
                 session_id=f"demo-session-{lead.id}",
                 lead_id=lead.id,
-                role=last_message.get("role"),
-                message=last_message.get("content", ""),
                 messages=json.dumps(messages),
                 created_at=updated_at - timedelta(minutes=15),
                 updated_at=updated_at,

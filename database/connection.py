@@ -234,23 +234,41 @@ def _ensure_demo_seed_data() -> None:
                 db.query(models.Lead).filter(models.Lead.id.in_(demo_ids)).delete(synchronize_session=False)
 
             templates = DEMO_LEAD_TEMPLATES[:target_count]
+            stage_mix = [
+                "new_inquiry",
+                "new_inquiry",
+                "contacted",
+                "contacted",
+                "viewing_scheduled",
+                "viewing_scheduled",
+                "viewed",
+                "viewed",
+                "negotiation",
+                "negotiation",
+                "closed_won",
+                "closed_lost",
+                "contacted",
+                "viewing_scheduled",
+                "viewed",
+                "negotiation",
+                "new_inquiry",
+                "contacted",
+            ]
             for idx, (name, email, phone, status) in enumerate(templates, start=1):
                 temp_enum = models.LeadTemperature(status)
                 if status == "hot":
                     lead_score = 88
                     qualification = "fully_qualified"
-                    stage = "viewing_scheduled"
                     pre_approved = True
                 elif status == "warm":
                     lead_score = 66
                     qualification = "partially_qualified"
-                    stage = "contacted"
                     pre_approved = True
                 else:
                     lead_score = 42
                     qualification = "unqualified"
-                    stage = "new_inquiry"
                     pre_approved = False
+                stage = stage_mix[(idx - 1) % len(stage_mix)]
 
                 created_at = datetime.utcnow() - timedelta(days=idx // 3, hours=idx)
                 lead_payload = {
@@ -284,5 +302,24 @@ def _ensure_demo_seed_data() -> None:
                     models.Lead(**{k: v for k, v in lead_payload.items() if k in lead_columns})
                 )
             db.commit()
+
+            # Seed related demo entities so pipeline/conversations/appointments/follow-ups
+            # look realistic instead of showing leads-only data.
+            try:
+                from backend.database.seed_demo_conversations import seed_demo_conversations
+                from backend.database.seed_demo_appointments import seed_demo_appointments
+                from backend.database.seed_demo_followups import seed_demo_followups
+
+                conv_count = seed_demo_conversations(db, demo_tag=demo_tag)
+                appt_count = seed_demo_appointments(db, demo_tag=demo_tag)
+                fu_count = seed_demo_followups(db, demo_tag=demo_tag)
+                LOGGER.info(
+                    "Demo related data seeded: conversations=%s appointments=%s followups=%s",
+                    conv_count,
+                    appt_count,
+                    fu_count,
+                )
+            except Exception:
+                LOGGER.exception("Demo related data seed failed; leads were still seeded")
     except Exception:
         LOGGER.exception("Demo lead seed failed; continuing startup")

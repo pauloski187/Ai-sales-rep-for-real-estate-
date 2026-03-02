@@ -79,6 +79,17 @@ export async function apiFetch<T>(
 function normalizeLead(raw: any): Lead {
   const rawStatus = String(raw.status ?? raw.temperature ?? "cold").toLowerCase();
   const status = rawStatus === "hot" || rawStatus === "warm" || rawStatus === "cold" ? rawStatus : "cold";
+  const rawStage = String(raw.current_stage ?? "").toLowerCase();
+  const stageMap: Record<string, string> = {
+    new_inquiry: "new",
+    contacted: "contacted",
+    viewing_scheduled: "viewing_scheduled",
+    viewed: "viewed",
+    negotiation: "negotiation",
+    closed_won: "closed",
+    closed_lost: "closed",
+    cold: "contacted",
+  };
   return {
     id: String(raw.id),
     name: raw.name ?? '',
@@ -93,7 +104,7 @@ function normalizeLead(raw: any): Lead {
       : (raw.preferred_neighborhoods ?? ''),
     createdAt: raw.created_at ?? raw.updated_at ?? raw.stage_changed_at ?? raw.last_contact_at ?? '',
     score: raw.qualification_status === 'fully_qualified' ? 90 : raw.qualification_status === 'partially_qualified' ? 50 : 20,
-    stage: raw.current_stage ?? 'new',
+    stage: stageMap[rawStage] ?? "new",
     propertyInterest: raw.must_have_features ? String(raw.must_have_features) : '',
     bedrooms: raw.bedrooms ?? 0,
     notes: raw.notes ?? '',

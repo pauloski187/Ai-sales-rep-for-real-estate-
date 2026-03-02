@@ -11,6 +11,13 @@ class LeadBase(BaseModel):
     budget_max: int | None = None
     timeline: str | None = None
     pre_approved: bool | None = None
+    bedrooms: int | None = None
+    must_have_features: str | None = None
+    qualification_status: str | None = None
+    current_stage: str | None = None
+    notes: str | None = None
+    stage_changed_at: datetime | None = None
+    last_contact_at: datetime | None = None
     preferred_neighborhoods: list[str] = Field(default_factory=list)
 
 
